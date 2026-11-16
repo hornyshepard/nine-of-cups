@@ -1,0 +1,14 @@
+{
+  "name": "tarot-server",
+  "private": true,
+  "type": "module",
+  "description": "Backend for the daily tarot app (Nine of Cups, Bad Star, lull). Contracts: ../CONTRACTS.md",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env src/main.js",
+    "test": "node --test test/"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.8.0"
+  }
+}

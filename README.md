@@ -1,0 +1,28 @@
+# Nine of Cups
+
+A daily tarot app. You ask something, or nothing, or plan ahead by area of life; you draw; each card is read on its own, then together, with a short plan of what to do.
+
+- `server/`: Node 24, no framework, SQLite (`node:sqlite`), the Claude SDK. It serves the API at `/api` and the client at `/`.
+- `client/`: plain HTML, CSS and JS, no build step.
+- `docs/CONTRACTS.md`: the API. `docs/DESIGN-NOTES.md`: the look and where it came from.
+
+## Run
+
+```bash
+npm install
+cp server/.env.example server/.env   # then put your Anthropic key in it
+npm run demo                         # http://localhost:8880/?demo=1
+```
+
+- `npm start` runs without demo mode: one daily reading.
+- `npm test` runs the server tests. They use a fake Claude, so they cost nothing.
+- Without a key, readings are built from the card meanings.
+
+## How a reading works
+
+1. The person writes a question (or not) and draws.
+2. **The neutral frame:** out of sight, the question is rewritten once. The facts stay; the mood and the presuppositions go. Only that version reaches the reading, so the answer does not mirror the person's state. With `?demo=1&debug=1`, the reading shows what the cards saw.
+3. Claude reads each card in its position, then the spread, in short plain sentences. Then it gives a plan, "if this happens" lines, what to avoid, and one step for today.
+4. Up to 3 follow-up questions per reading, each with one clarifier card.
+
+Data lives in `server/data/` (git-ignored).

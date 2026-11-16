@@ -1,0 +1,12 @@
+{
+  "name": "nine-of-cups",
+  "private": true,
+  "description": "Nine of Cups: a daily tarot app. A Node server (server/) that also serves the web client (client/).",
+  "engines": { "node": ">=24" },
+  "scripts": {
+    "postinstall": "npm install --prefix server",
+    "start": "npm start --prefix server",
+    "demo": "DEMO=1 npm start --prefix server",
+    "test": "npm test --prefix server"
+  }
+}

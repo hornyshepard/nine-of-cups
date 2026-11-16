@@ -1,0 +1,153 @@
+import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, join, normalize, sep } from 'node:path';
+import { ApiError } from './app.js';
+import { BRAND_IDS } from './brands.js';
+import { isValidTimezone } from './days.js';
+
+const MAX_BODY = 16 * 1024;
+
+const ROUTES = [
+  ['POST', /^\/api\/users$/, 'createUser', { auth: false }],
+  ['GET', /^\/api\/me$/, 'getMe'],
+  ['PUT', /^\/api\/me$/, 'updateMe'],
+  ['GET', /^\/api\/today$/, 'today'],
+  ['POST', /^\/api\/checkins$/, 'checkin'],
+  ['POST', /^\/api\/draws$/, 'createDraw'],
+  ['POST', /^\/api\/draws\/([\w-]+)\/pick$/, 'pick'],
+  ['GET', /^\/api\/readings\/([\w-]+)\/stream$/, 'stream'],
+  ['GET', /^\/api\/readings\/([\w-]+)$/, 'getReading'],
+  ['POST', /^\/api\/readings\/([\w-]+)\/do$/, 'acceptDo'],
+  ['POST', /^\/api\/readings\/([\w-]+)\/followups$/, 'followUp'],
+  ['PUT', /^\/api\/readings\/([\w-]+)\/mood$/, 'setMood'],
+  ['GET', /^\/api\/progress$/, 'progress'],
+];
+
+function send(res, status, body) {
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req) {
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > MAX_BODY) throw new ApiError(400, 'invalid_input', 'Body too large.');
+    chunks.push(chunk);
+  }
+  if (!chunks.length) return {};
+  try {
+    const body = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new Error();
+    return body;
+  } catch {
+    throw new ApiError(400, 'invalid_input', 'Body must be a JSON object.');
+  }
+}
+
+function context(req) {
+  const brand = req.headers['x-brand'];
+  if (!BRAND_IDS.includes(brand)) throw new ApiError(400, 'invalid_input', `X-Brand must be one of ${BRAND_IDS.join(', ')}.`);
+  const tz = req.headers['x-timezone'] || 'UTC';
+  if (!isValidTimezone(tz)) throw new ApiError(400, 'invalid_input', 'X-Timezone is not a valid IANA time zone.');
+  return { brand, tz, demo: req.headers['x-demo'] === '1' };
+}
+
+// SSE: replays from Last-Event-ID, then follows live events until `done`.
+function stream(app, user, readingId, req, res) {
+  const after = Number(req.headers['last-event-id']) || 0;
+  let sub;
+  const write = ({ seq, event, data }) => {
+    res.write(`id: ${seq}\nevent: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
+    if (event === 'done' || event === 'error') res.end();
+  };
+  const heartbeat = setInterval(() => res.write(': keep-alive\n\n'), 15_000);
+  req.on('close', () => { clearInterval(heartbeat); sub?.close(); });
+  res.on('finish', () => clearInterval(heartbeat));
+  res.writeHead(200, {
+    'content-type': 'text/event-stream; charset=utf-8',
+    'cache-control': 'no-cache, no-transform',
+    connection: 'keep-alive',
+    'x-accel-buffering': 'no',
+  });
+  sub = app.subscribe(user, readingId, after, write);
+}
+
+const TYPES = {
+  '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+  '.json': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp',
+  '.woff2': 'font/woff2', '.ico': 'image/x-icon',
+};
+
+// The app's own client files, so one server runs the whole app.
+async function serveStatic(root, path, res) {
+  const rel = normalize(decodeURIComponent(path === '/' ? '/index.html' : path)).replace(/^([/\\])+/, '');
+  const file = join(root, rel);
+  if (!file.startsWith(root + sep)) return send(res, 404, { error: { code: 'not_found', message: 'Not found.' } });
+  try {
+    const body = await readFile(file);
+    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(body);
+  } catch {
+    send(res, 404, { error: { code: 'not_found', message: 'Not found.' } });
+  }
+}
+
+export function createHttpServer(app, { corsOrigin = '*', staticRoot = null } = {}) {
+  return createServer(async (req, res) => {
+    const reqPath = new URL(req.url, 'http://x').pathname;
+    if (staticRoot && req.method === 'GET' && !reqPath.startsWith('/api/')) return serveStatic(staticRoot, reqPath, res);
+
+    res.setHeader('access-control-allow-origin', corsOrigin);
+    res.setHeader('access-control-allow-headers', 'authorization, content-type, x-brand, x-timezone, x-demo, last-event-id');
+    res.setHeader('access-control-allow-methods', 'GET, POST, PUT, OPTIONS');
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+
+    try {
+      const path = new URL(req.url, 'http://x').pathname;
+      const matches = ROUTES.map(([m, re, name, opts]) => ({ m, name, opts, args: path.match(re) })).filter((r) => r.args);
+      if (!matches.length) throw new ApiError(404, 'not_found', 'No such endpoint.');
+      const match = matches.find((r) => r.m === req.method);
+      if (!match) throw new ApiError(405, 'invalid_input', `Use ${matches.map((r) => r.m).join(' or ')}.`);
+      const param = match.args[1];
+
+      if (match.name === 'createUser') {
+        const tz = req.headers['x-timezone'] || 'UTC';
+        if (!isValidTimezone(tz)) throw new ApiError(400, 'invalid_input', 'X-Timezone is not a valid IANA time zone.');
+        return send(res, 201, app.createUser(await readJson(req), { tz }));
+      }
+
+      const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+      const user = app.userByToken(token);
+      if (!user) throw new ApiError(401, 'unauthorized', 'Missing or unknown token.');
+
+      if (match.name === 'stream') return stream(app, user, param, req, res);
+      if (match.name === 'getReading') return send(res, 200, app.getReading(user, param));
+
+      const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'followUp'].includes(match.name)
+        ? { tz: req.headers['x-timezone'] || 'UTC' }
+        : context(req);
+      const body = req.method === 'GET' ? {} : await readJson(req);
+      const result = {
+        getMe: () => app.getMe(user, ctx),
+        updateMe: () => app.updateMe(user, body, ctx),
+        today: () => app.today(user, ctx),
+        checkin: () => app.checkin(user, body, ctx),
+        createDraw: () => app.createDraw(user, body, ctx),
+        pick: () => app.pick(user, param, body, ctx),
+        acceptDo: () => app.acceptDo(user, param),
+        followUp: () => app.followUp(user, param, body, ctx),
+        setMood: () => app.setMood(user, param, body),
+        progress: () => app.progress(user, ctx),
+      }[match.name]();
+      return send(res, match.name === 'createDraw' || match.name === 'followUp' ? 201 : 200, result);
+    } catch (err) {
+      if (err instanceof ApiError) {
+        return send(res, err.status, { error: { code: err.code, message: err.message, ...err.extra } });
+      }
+      console.error(err);
+      return send(res, 500, { error: { code: 'server_error', message: 'Something went wrong.' } });
+    }
+  });
+}
