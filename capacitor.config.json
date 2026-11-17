@@ -1,0 +1,9 @@
+{
+  "appId": "com.nineofcups.app",
+  "appName": "Nine of Cups",
+  "webDir": "client",
+  "ios": {
+    "contentInset": "never",
+    "backgroundColor": "#0C0610"
+  }
+}

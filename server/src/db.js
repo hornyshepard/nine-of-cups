@@ -54,6 +54,36 @@ CREATE TABLE IF NOT EXISTS titles (
   earned_at INTEGER NOT NULL,
   PRIMARY KEY (user_id, brand, title_id)
 );
+CREATE TABLE IF NOT EXISTS user_prompts (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand TEXT NOT NULL,
+  type TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  shown_at INTEGER NOT NULL,
+  shown_day TEXT NOT NULL,
+  answer TEXT,
+  answered_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS user_prompts_user ON user_prompts (user_id, brand, type);
+CREATE TABLE IF NOT EXISTS devices (
+  user_id TEXT NOT NULL,
+  platform TEXT NOT NULL,
+  token TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY (user_id, token)
+);
+CREATE TABLE IF NOT EXISTS notifications (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  brand TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  day TEXT NOT NULL,
+  body TEXT NOT NULL,
+  sent_at INTEGER NOT NULL,
+  opened_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS notifications_user ON notifications (user_id, brand, sent_at);
 CREATE TABLE IF NOT EXISTS events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   user_id TEXT NOT NULL,
@@ -82,6 +112,22 @@ const ADDED = [
   ['readings', 'profile', 'TEXT'],
   ['readings', 'parent_id', 'TEXT'],
   ['readings', 'neutral', 'TEXT'],
+  // v3 (17 Nov 2026): cost per reading, Plus, notifications.
+  ['readings', 'model', 'TEXT'],
+  ['readings', 'input_tokens', 'INTEGER'],
+  ['readings', 'output_tokens', 'INTEGER'],
+  ['readings', 'cache_read_tokens', 'INTEGER'],
+  ['users', 'tz', 'TEXT'],
+  ['users', 'plus_until', 'INTEGER'],
+  ['users', 'plus_trial', 'INTEGER NOT NULL DEFAULT 0'],
+  ['users', 'plus_product', 'TEXT'],
+  ['users', 'plus_renews', 'INTEGER NOT NULL DEFAULT 0'],
+  ['users', 'notif_daily', 'TEXT'],
+  ['users', 'notif_deep', 'INTEGER NOT NULL DEFAULT 1'],
+  ['users', 'notif_planner', 'INTEGER NOT NULL DEFAULT 1'],
+  ['users', 'notif_monthly', 'INTEGER NOT NULL DEFAULT 1'],
+  ['users', 'notif_quiet', "TEXT NOT NULL DEFAULT '21:00-08:00'"],
+  ['users', 'notif_paused', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 export function openDb(path = ':memory:') {

@@ -24,7 +24,7 @@ export function fakeClaude({ text = '', stop = 'end_turn', chunk = 7, throwAt = 
         yield { type: 'text', text: text.slice(i, i + chunk) };
       }
       if (throwAt !== null && throwAt >= text.length) throw new Error('network down');
-      yield { type: 'stop', reason: stop };
+      yield { type: 'stop', reason: stop, model: prompt.model ?? null, usage: { input_tokens: 1000, output_tokens: 300, cache_read_tokens: 800, cache_write_tokens: 0 } };
     },
   };
 }
@@ -47,11 +47,19 @@ export function seq(values) {
 
 export const TZ = 'Europe/Bucharest';
 
-export function setup({ claude = fakeClaude(), now = clock(), random = Math.random, demo = false } = {}) {
-  const app = createApp({ db: openDb(), claude, now, random, demo });
+// `plus: true` gives the user a year of Plus, as the store would.
+export function setup({ claude = fakeClaude(), now = clock(), random = Math.random, demo = false, plus = false } = {}) {
+  const db = openDb();
+  const app = createApp({ db, claude, now, random, demo });
   const { token } = app.createUser({ name: 'Ana' }, { tz: TZ });
+  if (plus) givePlus(db, app.userByToken(token).id, now);
   const user = app.userByToken(token);
-  return { app, user, now, claude };
+  return { app, user, now, claude, db };
+}
+
+export function givePlus(db, userId, now, { trial = false, days = 365 } = {}) {
+  db.prepare('UPDATE users SET plus_until = ?, plus_trial = ?, plus_renews = 1, plus_product = ? WHERE id = ?')
+    .run(now() + days * 86400_000, trial ? 1 : 0, 'plus_yearly', userId);
 }
 
 // Draw + pick + wait for the reading; returns the pick result and the done payload.

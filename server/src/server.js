@@ -21,6 +21,18 @@ const ROUTES = [
   ['POST', /^\/api\/readings\/([\w-]+)\/followups$/, 'followUp'],
   ['PUT', /^\/api\/readings\/([\w-]+)\/mood$/, 'setMood'],
   ['GET', /^\/api\/progress$/, 'progress'],
+  // v3 (17 Nov 2026): asks, notifications, Plus, history.
+  ['POST', /^\/api\/prompts\/([\w-]+)$/, 'answerPrompt'],
+  ['GET', /^\/api\/me\/notifications$/, 'getNotifications'],
+  ['PUT', /^\/api\/me\/notifications$/, 'updateNotifications'],
+  ['POST', /^\/api\/devices$/, 'addDevice'],
+  ['POST', /^\/api\/notifications\/([\w-]+)\/opened$/, 'notificationOpened'],
+  ['GET', /^\/api\/plus$/, 'plusInfo'],
+  ['POST', /^\/api\/plus\/dev$/, 'devPlus'],
+  ['POST', /^\/api\/billing\/webhook$/, 'billingWebhook', { auth: false }],
+  ['POST', /^\/api\/events$/, 'trackEvent'],
+  ['GET', /^\/api\/history$/, 'history'],
+  ['GET', /^\/api\/recap$/, 'recap'],
 ];
 
 function send(res, status, body) {
@@ -118,6 +130,8 @@ export function createHttpServer(app, { corsOrigin = '*', staticRoot = null } = 
         return send(res, 201, app.createUser(await readJson(req), { tz }));
       }
 
+      if (match.name === 'billingWebhook') return send(res, 200, app.billingWebhook(await readJson(req), req.headers.authorization || ''));
+
       const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
       const user = app.userByToken(token);
       if (!user) throw new ApiError(401, 'unauthorized', 'Missing or unknown token.');
@@ -125,7 +139,8 @@ export function createHttpServer(app, { corsOrigin = '*', staticRoot = null } = 
       if (match.name === 'stream') return stream(app, user, param, req, res);
       if (match.name === 'getReading') return send(res, 200, app.getReading(user, param));
 
-      const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'followUp'].includes(match.name)
+      const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'followUp', 'answerPrompt', 'getNotifications',
+        'updateNotifications', 'addDevice', 'notificationOpened', 'devPlus'].includes(match.name)
         ? { tz: req.headers['x-timezone'] || 'UTC' }
         : context(req);
       const body = req.method === 'GET' ? {} : await readJson(req);
@@ -140,6 +155,16 @@ export function createHttpServer(app, { corsOrigin = '*', staticRoot = null } = 
         followUp: () => app.followUp(user, param, body, ctx),
         setMood: () => app.setMood(user, param, body),
         progress: () => app.progress(user, ctx),
+        answerPrompt: () => app.answerPrompt(user, param, body),
+        getNotifications: () => app.getNotifications(user),
+        updateNotifications: () => app.updateNotifications(user, body),
+        addDevice: () => app.addDevice(user, body),
+        notificationOpened: () => app.notificationOpened(user, param),
+        plusInfo: () => app.plusInfo(user, ctx),
+        devPlus: () => app.devPlus(user, body),
+        trackEvent: () => app.trackEvent(user, body, ctx),
+        history: () => app.history(user, ctx),
+        recap: () => app.recap(user, { ...ctx, month: new URL(req.url, 'http://x').searchParams.get('month') ?? undefined }),
       }[match.name]();
       return send(res, match.name === 'createDraw' || match.name === 'followUp' ? 201 : 200, result);
     } catch (err) {

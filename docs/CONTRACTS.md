@@ -278,3 +278,57 @@ Each write returns `unlocks: [Event]` for the events the screen should celebrate
 | `chosen` | The Chosen | draws The Star (major_17) | pick | "You pulled the Star itself. Don't let it go to your head." |
 | `survivor` | The Survivor | draws The Tower, then reads again the next day | pick | "The Tower fell on you and you came back. Respect." |
 
+
+## v3: asks, notifications, Plus, cost per reading (17 Nov 2026)
+
+From the product plan of 16 Nov 2026 and Dumitru's comments on it. v1 and v2 calls work unchanged.
+
+### What is free and what is Plus
+- The daily reading is always free. Free also has: 1 and 3 cards, one follow-up per reading, planners for today and a week, the last 30 days of history, the counts of the month.
+- Plus adds the entitlements `five_cards`, `followups_3`, `planner_long` (month, 3, 6, 12 months), `history_full`, `month_recap`.
+- A free call to a Plus part returns `402 plus_required` with `entitlement`. The screen opens the Plus sheet.
+- `GET /api/today` and `GET /api/me` now also return `plan` (`free | plus`), `entitlements`, `trial`, `renews_at`, `ends_at`.
+- `GET /api/readings/{id}` returns `followups_limit` (1 or 3) next to `followups_left`.
+
+### `GET /api/plus`
+`{ plan, entitlements, trial, renews_at, ends_at, currency: "EUR", products: [{ id, period, price, trial_days }], offer, free }`
+- `products` is the price set from `PLUS_PRICES` (`t1` default: €39.99 a year with 7 free days, €5.99 a month; `t1_east`, `t2` cheap weekly + monthly, `t3` monthly only). No lifetime plan.
+- `offer` is the one personal offer while it runs: `{ product: { id, price, then, intro_months }, ends_at }`, otherwise null.
+
+### `POST /api/billing/webhook`
+RevenueCat's webhook. `Authorization` must carry `BILLING_WEBHOOK_SECRET` (without it set, the endpoint does not exist). `app_user_id` is our `user_id`. Purchases, renewals and un-cancellations set `plus_until`; a cancellation keeps Plus until the period ends; an expiration ends it. Logged as `trial_started`, `plus_started`, `plus_cancelled`, `plus_expired`.
+
+### `POST /api/plus/dev` (demo server only)
+`{ product_id }`, `{ offer: true }` or `{ plan: "free" }`. Stands in for the store, so the whole flow can be tried without store accounts.
+
+### The arbiter of asks
+- `GET /api/today` returns `prompt`: at most one ask a day, `{ id, type, ...data }` or null. `type` is `notifications` (with `suggested_time`), `review`, `plus_card` or `offer` (with `product`, `ends_at`). The same ask comes back until it is answered.
+- `POST /api/prompts/{id}` with `{ answer: "yes" | "not_now" | "dismissed", time? }`. `yes` on `notifications` with `time` turns the daily reminder on.
+- The rules: nothing before onboarding and the first finished reading. Notifications first (asked again once after 14 days, then never); review from day 5 after a good moment (20 cards seen or 3 wishes), at most 3 a year, 120 days apart; the Plus card once in days 7-10 and once 30 days later; the offer once, after 7 active days without Plus, with a real 3-day deadline. Plus users get no Plus asks.
+- `GET /api/today` also returns `offer` (the running offer) and `notifications_paused`.
+
+### Notifications
+- `GET /api/me/notifications`, `PUT /api/me/notifications`: `{ daily: "HH:MM" | null, deep, planner, monthly, quiet: ["21:00", "08:00"], paused }`. Setting `daily` lifts an automatic pause.
+- `POST /api/devices` `{ platform: "ios" | "android" | "web", token }`. `POST /api/notifications/{id}/opened` when the person opens one.
+- The scheduler runs every minute (`NOTIFY=off` turns it off). One notification a day at most, all kinds together, never in quiet hours, in the person's time zone (saved from `X-Timezone` on `/today`):
+  - the daily reminder at the chosen time, only if the person hasn't read today (morning copy before 16:00, evening copy after);
+  - after reading, at most once a week: "Want to go deeper on today's card?";
+  - Sunday 18:00 when a week planner ends; the 1st at 09:00 for last month's readers ("November in cards is ready. December's reading is waiting too.");
+  - the offer, once; a win-back at 30 and 90 days away, then nothing;
+  - the trial reminder 2 days before the end, with the date and the price, even when reminders are paused.
+- After 5 reminders in a row with no open, reminders pause (`notif_disabled` with `reason: "ignored"`).
+- Delivery is a `sender` plug-in (`server/src/notify.js`). Until the platform decision it logs; APNs and FCM plug in there.
+
+### History and the month
+- `GET /api/history`: `{ readings: [{ id, date, mode, period, title, cards, do_accepted }], hidden, limit_days }`. Free: 30 days, `hidden` counts the rest.
+- `GET /api/recap?month=YYYY-MM` (default: last month): `{ month, readings, days, locked }`, and for Plus also `returning` (cards drawn twice or more), `new_cards`, `top_suit`, `wishes_done`, `titles`.
+
+### Streak
+- One free pause a week: a single missed day keeps the streak when no other pause was used in the 7 days before. New event `streak_paused` (`streak`, `pauses_left`); `GET /api/today` returns `pauses_left`. Two missed days, or a second gap within the week, still give `streak_broken`. The screen says "A new streak starts today." without the number lost.
+
+### Cost per reading
+- Each reading stores `model`, `input_tokens`, `output_tokens`, `cache_read_tokens` (internal, not returned). The system prompt is cached.
+- Models per route (`server/.env`): `MODEL_FREE`, `MODEL_PLUS`, `MODEL_DEEP` (five cards, planners of a month or longer), `MODEL_NEUTRAL`. All default to `claude-opus-5-5` until the blind test (`server/scripts/blind-test.js`, a dry run unless `--run`) decides.
+
+### Events added
+`streak_paused`, `prompt_shown`, `prompt_answered`, `notif_sent`, `notif_opened`, `notif_disabled`, `paywall_viewed`, `paywall_closed`, `plus_card_tapped`, `review_requested` (the last four sent by the client with `POST /api/events`), `trial_started`, `plus_started`, `plus_cancelled`, `plus_expired`.

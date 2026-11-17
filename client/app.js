@@ -11,8 +11,11 @@
       return ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) ? u.origin : null;
     } catch { return null; }
   })();
-  const API = (localApi ?? (location.port === '8880' ? '' : 'http://localhost:8880')) + '/api';
-  const DEMO = qs.get('demo') === '1';
+  // Inside the phone app (Capacitor) the server address comes from config.js.
+  const NATIVE = !!window.Capacitor?.isNativePlatform?.();
+  const CFG = window.NINE_CONFIG ?? {};
+  const API = (localApi ?? (NATIVE ? CFG.nativeApi : location.port === '8880' ? '' : 'http://localhost:8880')) + '/api';
+  const DEMO = qs.get('demo') === '1' || (NATIVE && !!CFG.nativeDemo);
   // ?demo=1&debug=1 shows what the cards saw (the neutral frame); a demo server only.
   const DEBUG = DEMO && qs.get('debug') === '1';
   const BRAND = 'nine_of_cups';
@@ -257,7 +260,8 @@
     for (const u of unlocks) {
       if (u.type === 'rank_up') toast(`A new rank: <em>${esc(u.rank)} of Cups</em>`);
       else if (u.type === 'streak_updated' && u.streak > 1) toast(`${u.streak} days in a row`);
-      else if (u.type === 'streak_broken') toast(`Your ${u.previous}-day streak ended. A new one starts today.`);
+      else if (u.type === 'streak_paused') toast(`Your weekly pause kept your ${u.streak}-day streak.`);
+      else if (u.type === 'streak_broken') toast('A new streak starts today.');
       else if (u.type === 'wish_done') toast(`Into the wish jar · ${u.wishes_done} wish${u.wishes_done === 1 ? '' : 'es'} done`);
     }
   }
@@ -283,6 +287,143 @@
   const SEGMENTS = { today: 0, week: 7, month: 4, '3_months': 3, '6_months': 6, '12_months': 12 };
 
   let me = null; // the profile, from GET /me
+  const isPlus = () => me?.plan === 'plus';
+
+  /* ---------- sheets: the one ask, and Plus ---------- */
+  const sheetEl = $('#sheet');
+  let sheetOnClose = null;
+  function openSheet(html, onClose = null) {
+    sheetEl.innerHTML = `<div class="scrim" data-close></div><div class="sheet glass strong" role="dialog" aria-modal="true">${html}</div>`;
+    sheetEl.hidden = false;
+    requestAnimationFrame(() => sheetEl.classList.add('on'));
+    sheetOnClose = onClose;
+    $$('[data-close]', sheetEl).forEach((b) => b.addEventListener('click', () => closeSheet()));
+  }
+  // `quiet`: closed by an action inside the sheet, so the close callback does not run.
+  function closeSheet(quiet = false) {
+    const cb = sheetOnClose;
+    sheetOnClose = null;
+    sheetEl.classList.remove('on');
+    setTimeout(() => { if (!sheetEl.classList.contains('on')) { sheetEl.hidden = true; sheetEl.innerHTML = ''; } }, 320);
+    if (!quiet) cb?.();
+  }
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheetEl.hidden) closeSheet(); });
+
+  const track = (type, payload = {}) => api('POST', '/events', { type, payload }).catch(() => {});
+  const answer = (prompt, ans, extra = {}) => api('POST', `/prompts/${prompt.id}`, { answer: ans, ...extra }).catch(() => {});
+  const euro = (n) => `€${Number(n).toFixed(2)}`;
+  const weekday = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'long' });
+  const longDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
+  // The store. In the app shell (Capacitor + RevenueCat) `window.NineStore` buys
+  // and restores; a demo server stands in for it; the plain web cannot buy yet.
+  async function buy(option) {
+    if (window.NineStore?.purchase) return window.NineStore.purchase(option.id);
+    if (DEMO) return api('POST', '/plus/dev', { product_id: option.id, offer: !!option.offer });
+    throw new ApiErr(0, { error: { code: 'store_missing', message: 'Plus is bought in the app. It is not on sale on the web yet.' } });
+  }
+
+  const PLUS_GIVES = ['Five-card spreads', 'Three follow-ups on every reading', 'Plans for a month, and up to a year', 'Your whole history', 'Your month in cards'];
+  const PER = { week: 'a week', month: 'a month', year: 'a year' };
+
+  // The Plus sheet. ✕ is there from the start, the price and the renewal sit next
+  // to the button, and the last line says the daily reading stays free.
+  async function openPlus(from = 'me', after = null) {
+    let p;
+    try { p = await api('GET', '/plus'); } catch (e) { toast(esc(errorCopy(e))); return; }
+    track('paywall_viewed', { from });
+    if (p.plan === 'plus') {
+      const when = p.trial ? `Your free trial ends on ${longDate(p.renews_at ?? p.ends_at)}.` : p.renews_at ? `Renews on ${longDate(p.renews_at)}.` : `Ends on ${longDate(p.ends_at)}. It won't renew.`;
+      openSheet(`<button class="x" data-close aria-label="Close">✕</button><h2 class="h2">You have <em>Plus</em></h2>
+        <p class="small">${esc(when)}</p><p class="small">To change or cancel it, go to your phone's Settings, then Subscriptions.</p>
+        <button class="pill wide" data-close>Done</button>`);
+      return;
+    }
+    const options = p.offer
+      ? [{ id: p.offer.product.id, offer: true, name: 'First month', price: p.offer.product.price, period: 'month', note: `then ${euro(p.offer.product.then)} a month · until ${weekday(p.offer.ends_at)}` }]
+      : p.products.map((o) => ({
+        ...o, name: o.period === 'year' ? 'Yearly' : o.period === 'month' ? 'Monthly' : 'Weekly',
+        note: [o.trial_days ? `${o.trial_days} days free` : '', o.period === 'year' ? `${euro(o.price / 12)}/mo` : ''].filter(Boolean).join(' · '),
+      }));
+    let sel = options[0];
+    const fine = (o) => (o.offer
+      ? `${euro(o.price)} for the first month, then ${euro(p.offer.product.then)} a month. Cancel anytime in Settings.`
+      : o.trial_days
+        ? `Then ${euro(o.price)} ${PER[o.period]}. We'll remind you 2 days before. Cancel anytime in Settings.`
+        : `${euro(o.price)} ${PER[o.period]}, renews until you cancel. Cancel anytime in Settings.`);
+    const cta = (o) => (o.offer ? `Get the first month for ${euro(o.price)}` : o.trial_days ? `Start ${o.trial_days} free days` : `Get Plus for ${euro(o.price)}`);
+    openSheet(`<button class="x" data-close aria-label="Close">✕</button>
+      <h2 class="plus-h">Go deeper<br><em>with Plus</em></h2>
+      <ul class="plus-list">${PLUS_GIVES.map((g) => `<li>${g}</li>`).join('')}</ul>
+      <div class="plus-opts" role="radiogroup" aria-label="Plans">${options.map((o, i) => `<button class="plus-opt" role="radio" aria-checked="${i === 0}" data-i="${i}"><span><b>${o.name}</b>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}</span><span>${euro(o.price)}</span></button>`).join('')}</div>
+      <p class="err" id="plusErr"></p>
+      <button class="pill wide" id="plusGo"></button>
+      <p class="fine" id="plusFine"></p>
+      <p class="fine"><button class="link sm" id="plusRestore">Restore</button> · <a href="#" class="link sm">Terms</a> · <a href="#" class="link sm">Privacy</a></p>
+      <p class="free">Your daily reading stays free.</p>`, () => track('paywall_closed', { from }));
+    const paint = () => {
+      $('#plusGo').innerHTML = `${esc(cta(sel))} <span class="spark">✦</span>`;
+      $('#plusFine').textContent = fine(sel);
+      $$('.plus-opt', sheetEl).forEach((b) => b.setAttribute('aria-checked', String(options[b.dataset.i] === sel)));
+    };
+    paint();
+    $$('.plus-opt', sheetEl).forEach((b) => b.addEventListener('click', () => { sel = options[b.dataset.i]; paint(); }));
+    $('#plusRestore').onclick = async () => {
+      if (window.NineStore?.restore) { await window.NineStore.restore(); toast('Purchases restored'); } else toast('Nothing to restore here.');
+    };
+    $('#plusGo').onclick = async () => {
+      $('#plusGo').disabled = true;
+      try {
+        await buy(sel);
+        me = await api('GET', '/me');
+        closeSheet(true);
+        toast(sel.trial_days ? 'Your free week of Plus has begun' : 'Welcome to Plus');
+        after?.();
+      } catch (e) {
+        $('#plusGo').disabled = false;
+        $('#plusErr').textContent = e.code === 'store_missing' ? e.message : errorCopy(e);
+      }
+    };
+  }
+
+  // The native review prompt only exists in the app shell; on the web the ask is let go.
+  function askReview(prompt) {
+    if (window.NineStore?.requestReview) { window.NineStore.requestReview(); answer(prompt, 'yes'); track('review_requested'); } else answer(prompt, 'dismissed');
+  }
+
+  function askNotifications(prompt) {
+    let time = prompt.suggested_time || '08:00';
+    const times = [['08:00', 'Morning'], ['12:00', 'Midday'], ['20:00', 'Evening']];
+    openSheet(`<p class="label">tomorrow</p><h2 class="h2">Want a <em>nudge</em> tomorrow?</h2>
+      <p class="small">Pick a time. One reminder a day at most, never at night.</p>
+      <div class="glass seg" role="group" aria-label="Time">${times.map(([t, l]) => `<button data-t="${t}" aria-pressed="${t === time}">${l}<br><small>${t}</small></button>`).join('')}</div>
+      <button class="pill wide" id="nYes">Remind me <span class="spark">✦</span></button>
+      <button class="link" id="nNo" style="justify-self:center">Not now</button>`, () => answer(prompt, 'not_now'));
+    $$('[data-t]', sheetEl).forEach((b) => b.addEventListener('click', () => {
+      time = b.dataset.t;
+      $$('[data-t]', sheetEl).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    }));
+    $('#nYes').onclick = async () => {
+      await answer(prompt, 'yes', { time });
+      closeSheet(true);
+      // The system's own permission dialog comes only after "Remind me".
+      window.NineStore?.requestPush?.();
+      toast(`See you tomorrow at ${time}`);
+    };
+    $('#nNo').onclick = () => closeSheet();
+  }
+
+  // The Home card for Plus or the one offer: under the modes, never over them.
+  function askCard(prompt) {
+    const offer = prompt.type === 'offer';
+    const text = offer
+      ? `Just for you: your first month of Plus for ${euro(prompt.product.price)}. Until ${weekday(prompt.ends_at)}.`
+      : 'Go deeper: five-card spreads and plans for a whole year.';
+    return `<div class="glass panel askcard" id="askCard"><button class="x" id="askX" aria-label="Close">✕</button>
+      <p class="label">${offer ? 'one time' : 'plus'}</p><p class="h3">${esc(text)}</p>
+      <button class="link" id="askGo">${offer ? 'See the offer' : 'See Plus'}</button></div>`;
+  }
+  let pausedNoted = false;
 
   /* ---------- onboarding ---------- */
   // Steps: three short intro screens, name, birth date, your cards, areas, style.
@@ -488,6 +629,8 @@
         <div class="modes" role="group" aria-label="How to read">${modes.map(([k, ic, short]) => `<button class="mode" data-m="${k}" aria-pressed="${k === pick}"><span class="ic">${ic}</span><span>${short}</span></button>`).join('')}</div>
         <div class="modedetail" id="mDetail"></div>
         <button class="pill wide" id="mGo"></button>
+        ${t.prompt && ['plus_card', 'offer'].includes(t.prompt.type) ? askCard(t.prompt) : ''}
+        ${t.notifications_paused && !pausedNoted ? '<p class="small center">We paused your reminders since you haven\'t opened them. Turn them back on in You.</p>' : ''}
         ${t.plans.length ? `<p class="label sec-title">your plans</p><div class="plans">${t.plans.map((p) => `<button class="glass plan" data-r="${esc(p.reading_id)}"><span><span class="h3" style="font-size:19px">${esc(p.title || PERIOD_NAME[p.period])}</span><br><span class="small">${esc(p.areas.map((a) => AREA_NAME[a]).join(', '))} · ${esc(PERIOD_NAME[p.period].toLowerCase())}</span></span><span class="small">until ${esc(shortDate(p.until))}</span></button>`).join('')}</div>` : ''}
       </div>`;
     const detail = (animate) => {
@@ -508,13 +651,26 @@
     $('#deck').onclick = go;
     $('#toMe').onclick = openMe;
     $$('.plan', views.home).forEach((b) => b.addEventListener('click', () => openReading(b.dataset.r)));
+    if (t.notifications_paused) pausedNoted = true;
+    const p = t.prompt;
+    if (!p) return;
+    if (p.type === 'notifications') setTimeout(() => askNotifications(p), 600);
+    else if (p.type === 'review') askReview(p);
+    else {
+      $('#askX').onclick = () => { answer(p, 'dismissed'); $('#askCard').remove(); };
+      $('#askGo').onclick = () => { answer(p, 'yes'); track('plus_card_tapped', { type: p.type }); openPlus(p.type, openHome); };
+    }
   }
 
   /* ---------- compose: question, no question, planner ---------- */
   const draft = { question: '', topic: null, qsize: 3, osize: 1, areas: null, period: 'month', note: '' };
 
+  const FREE_SIZES = [1, 3];
+  const FREE_PERIODS = ['today', 'week'];
+  const plusTag = '<span class="plustag">Plus</span>';
+
   function sizeSeg(sizes, current, names) {
-    return `<p class="label" style="margin-top:14px">how many cards</p><div class="glass seg" role="group" aria-label="How many cards">${sizes.map((n) => `<button data-size="${n}" aria-pressed="${n === current}">${n} card${n > 1 ? 's' : ''}</button>`).join('')}</div>
+    return `<p class="label" style="margin-top:14px">how many cards</p><div class="glass seg" role="group" aria-label="How many cards">${sizes.map((n) => `<button data-size="${n}" aria-pressed="${n === current}">${n} card${n > 1 ? 's' : ''}${!FREE_SIZES.includes(n) && !isPlus() ? plusTag : ''}</button>`).join('')}</div>
       <p class="hint" id="sizeHint">${esc(names[current])}</p>`;
   }
 
@@ -540,7 +696,7 @@
         <p class="label" style="margin-top:6px">up to 4 parts</p>
         <div class="chips small-chips" id="cAreas">${AREAS.map(([k, l]) => `<button class="chip" data-a="${k}" aria-pressed="${draft.areas.includes(k)}">${l}</button>`).join('')}</div>
         <p class="label" style="margin-top:14px">for how long</p>
-        <div class="dial" role="group" aria-label="Period"><div class="track" id="cDial">${PERIODS.map(([k]) => `<button class="item" data-p="${k}" aria-pressed="${draft.period === k}"><b>${DIAL[k][0]}</b><span>${DIAL[k][1]}</span></button>`).join('')}</div><div class="ticks"></div></div>
+        <div class="dial" role="group" aria-label="Period"><div class="track" id="cDial">${PERIODS.map(([k]) => `<button class="item" data-p="${k}" aria-pressed="${draft.period === k}"><b>${DIAL[k][0]}</b><span>${DIAL[k][1]}</span>${!FREE_PERIODS.includes(k) && !isPlus() ? plusTag : ''}</button>`).join('')}</div><div class="ticks"></div></div>
         <p class="hint" id="cSum"></p>
         <div class="glass field" style="margin-top:10px"><textarea id="cNote" aria-label="Anything to focus on (optional)" maxlength="400" style="height:56px" placeholder="Anything to focus on? (optional)">${esc(draft.note)}</textarea></div>`;
     }
@@ -601,6 +757,9 @@
     }
 
     $('#cGo').onclick = () => {
+      // Plus parts open the Plus sheet first; the server checks again (402 plus_required).
+      if (!isPlus() && mode === 'question' && !FREE_SIZES.includes(draft.qsize)) return openPlus('five_cards', () => openCompose(mode));
+      if (!isPlus() && mode === 'planner' && !FREE_PERIODS.includes(draft.period)) return openPlus('planner_long', () => openCompose(mode));
       if (mode === 'question') {
         if (!draft.question.trim()) { err('Write your question first. One line is enough.'); $('#cQ').focus(); return; }
         startDraw({ mode, situation: draft.question.trim(), topic: draft.topic, size: draft.qsize });
@@ -633,6 +792,7 @@
         return openReading(e.data.reading_id);
       }
       if (e.code === 'unauthorized') return openOnboarding();
+      if (e.code === 'plus_required') { openCompose(req.mode); openPlus(e.data.entitlement, () => openCompose(req.mode)); return; }
       $('#dHint').textContent = errorCopy(e);
       return;
     }
@@ -930,10 +1090,15 @@
 
   function wireFollowups(r, ctl) {
     const list = $('#fuList');
-    const left = (n) => {
-      $('#fuLeft').textContent = n ? `${n} of 3 follow-ups left for this reading.` : 'No follow-ups left. Start a new reading for more.';
-      $('#fuGo').disabled = !n;
+    // Free: one follow-up. When it is used, the button opens Plus instead.
+    const left = (n, limit = r.followups_limit ?? 3) => {
+      const locked = !n && limit < 3;
+      $('#fuLeft').textContent = locked ? 'Your free follow-up is used. Plus gives you three on every reading.'
+        : n ? `${n} of ${limit} follow-up${limit > 1 ? 's' : ''} left for this reading.` : 'No follow-ups left. Start a new reading for more.';
+      $('#fuGo').disabled = !n && !locked;
       $('#fuQ').disabled = !n;
+      $('#fuGo').dataset.plus = locked ? '1' : '';
+      if (locked) $('#fuGo').innerHTML = 'Ask more with Plus <span class="spark">✦</span>';
     };
     for (const f of r.followups ?? []) {
       list.insertAdjacentHTML('beforeend', fuBlock(f));
@@ -941,6 +1106,7 @@
     }
     left(r.followups_left ?? 0);
     $('#fuGo').onclick = async () => {
+      if ($('#fuGo').dataset.plus) return openPlus('followups_3', () => openReading(r.id));
       const q = $('#fuQ').value.trim();
       if (!q) { $('#fuErr').textContent = 'Write your follow-up first.'; return; }
       $('#fuErr').textContent = '';
@@ -954,9 +1120,10 @@
         el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
         playFollowup(el, f, ctl);
         celebrate(res.unlocks);
-        left(res.followups_left);
+        left(res.followups_left, r.followups_limit);
       } catch (e) {
         $('#fuGo').disabled = false;
+        if (e.code === 'plus_required') { left(0, 1); openPlus('followups_3', () => openReading(r.id)); return; }
         $('#fuErr').textContent = e.code === 'reading_not_ready' ? 'Wait for the reading to finish first.' : e.code === 'followup_limit' ? e.message : errorCopy(e);
       }
     };
@@ -992,9 +1159,32 @@
           const seen = p.by_suit[k] || 0;
           return `<div class="suit glow${i === 0 ? ' wide' : ''}" data-suit="${k}"><p class="label">${l}</p><p class="num">${seen}<small> / ${n}</small></p><div class="ruler">${Array.from({ length: n }, (_, j) => `<i class="${j < seen ? 'on' : ''}"></i>`).join('')}</div></div>`;
         }).join('')}</div>
+        <div id="month"></div>
+        <p class="label sec-title">your readings</p>
+        <div class="plans" id="hist"><p class="small">…</p></div>
         <p class="label sec-title">all 78 cards</p>
         <div class="grid78">${p.cards.map((c) => (c.seen ? `<div title="${esc(nameOf(c.id))}">${face(c.id)}</div>` : '<div class="locked" title="not seen yet">?</div>')).join('')}</div>
       </div>`;
+    loadHistory();
+  }
+
+  // Free: the last 30 days, and the counts of last month. Plus: all of it.
+  async function loadHistory() {
+    let h; let m;
+    try { [h, m] = await Promise.all([api('GET', '/history'), api('GET', '/recap')]); } catch { $('#hist').innerHTML = '<p class="small">Your readings could not load.</p>'; return; }
+    const MODE = { question: 'question', open: 'just drawn', planner: 'plan', null: 'reading' };
+    $('#hist').innerHTML = (h.readings.length ? h.readings.slice(0, 30).map((r) => `<button class="glass plan" data-r="${esc(r.id)}"><span><span class="h3" style="font-size:19px">${esc(r.title || 'Your reading')}</span><br><span class="small">${esc(MODE[r.mode] ?? 'reading')} · ${r.cards.length} card${r.cards.length > 1 ? 's' : ''}</span></span><span class="small">${esc(shortDate(r.date))}</span></button>`).join('') : '<p class="small">Your readings will gather here.</p>')
+      + (h.hidden ? `<button class="link" id="histMore">${h.hidden} older reading${h.hidden > 1 ? 's' : ''} with Plus</button>` : '');
+    $$('#hist .plan').forEach((b) => b.addEventListener('click', () => openReading(b.dataset.r)));
+    if (h.hidden) $('#histMore').onclick = () => openPlus('history_full', openDeck);
+    if (!m.readings) return;
+    const name = new Date(`${m.month}-15T12:00:00`).toLocaleDateString('en-GB', { month: 'long' });
+    $('#month').innerHTML = `<section class="glass panel stack"><p class="label">${esc(name)} in cards</p>
+      <p class="h3">${m.readings} reading${m.readings > 1 ? 's' : ''} on ${m.days} day${m.days > 1 ? 's' : ''}.</p>
+      ${m.locked ? '<button class="link" id="monthMore">See the whole month with Plus</button>'
+        : `${m.returning.length ? `<p class="small">Came back to you: ${m.returning.slice(0, 3).map((c) => `${esc(c.name)} (${c.times}×)`).join(', ')}.</p>` : ''}
+           <p class="small">${m.new_cards} new card${m.new_cards === 1 ? '' : 's'} · ${m.wishes_done} wish${m.wishes_done === 1 ? '' : 'es'} done</p>`}</section>`;
+    if (m.locked) $('#monthMore').onclick = () => openPlus('month_recap', openDeck);
   }
 
   /* ---------- you ---------- */
@@ -1022,6 +1212,15 @@
         <p class="label sec-title">how the cards speak</p>
         <div class="glass seg" role="group" aria-label="Tone"><button data-tone="gentle" aria-pressed="${me.tone === 'gentle'}">Gently</button><button data-tone="direct" aria-pressed="${me.tone === 'direct'}">Plainly</button></div>
         <div class="switch" style="padding:10px 2px"><div><p class="h3">Reversed cards</p><p class="small">A blocked or inner side.</p></div><button class="toggle" role="switch" id="mRev" aria-checked="${me.reversals}" aria-label="Reversed cards"></button></div>
+        <p class="label sec-title">plus</p>
+        <section class="glass panel stack"><p class="h3">${isPlus() ? (me.trial ? 'Plus, free trial' : 'Plus') : 'Free'}</p>
+          <p class="small">${isPlus() ? (me.trial ? `Your free trial ends on ${esc(longDate(me.renews_at ?? me.ends_at))}.` : me.renews_at ? `Renews on ${esc(longDate(me.renews_at))}.` : `Ends on ${esc(longDate(me.ends_at))}.`) : 'Your daily reading is free, always. Plus adds five-card spreads, longer plans and your whole history.'}</p>
+          <button class="link" id="mPlus">${isPlus() ? 'Manage subscription' : 'See Plus'}</button></section>
+        <p class="label sec-title">reminders</p>
+        ${me.notifications.paused ? '<p class="small">We paused your reminders since you haven\'t opened them. Pick a time to turn them back on.</p>' : ''}
+        <div class="glass seg" role="group" aria-label="Daily reminder">${[[null, 'Off'], ['08:00', 'Morning'], ['20:00', 'Evening']].map(([v, l]) => `<button data-daily="${v ?? ''}" aria-pressed="${(me.notifications.daily ?? null) === v && !(v && me.notifications.paused)}">${l}</button>`).join('')}</div>
+        <p class="hint">One a day at most, never between ${esc(me.notifications.quiet[0])} and ${esc(me.notifications.quiet[1])}. Not sent once you've read.</p>
+        ${[['deep', 'Go deeper', 'Once a week, after you read: an invitation to go deeper.'], ['planner', 'Planner endings', 'When a week plan ends.'], ['monthly', 'Your month in cards', 'On the 1st of each month.']].map(([k, h, d]) => `<div class="switch" style="padding:10px 2px"><div><p class="h3">${h}</p><p class="small">${d}</p></div><button class="toggle" role="switch" data-n="${k}" aria-checked="${me.notifications[k]}" aria-label="${h}"></button></div>`).join('')}
         <button class="link" id="mIntro" style="justify-self:center">See the introduction again</button>
       </div>`;
     const save = async (patch) => {
@@ -1044,6 +1243,20 @@
       save({ reversals: on });
     });
     $('#mIntro').onclick = () => openOnboarding(0);
+    $('#mPlus').onclick = () => openPlus('me', openMe);
+    const saveNotif = async (patch) => {
+      try { me.notifications = await api('PUT', '/me/notifications', patch); toast('Saved'); } catch (e) { toast(esc(errorCopy(e))); }
+    };
+    $$('[data-daily]', views.me).forEach((b) => b.addEventListener('click', async () => {
+      $$('[data-daily]', views.me).forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+      await saveNotif({ daily: b.dataset.daily || null });
+      if (b.dataset.daily) window.NineStore?.requestPush?.();
+    }));
+    $$('[data-n]', views.me).forEach((b) => b.addEventListener('click', () => {
+      const on = b.getAttribute('aria-checked') !== 'true';
+      b.setAttribute('aria-checked', String(on));
+      saveNotif({ [b.dataset.n]: on });
+    }));
   }
 
   // `?r=<reading id>` opens that reading (the server checks it is yours).

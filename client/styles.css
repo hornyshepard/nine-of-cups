@@ -31,6 +31,8 @@
 }
 * { box-sizing: border-box; }
 html, body { height: 100%; margin: 0; }
+/* no double-tap zoom: quick taps on a button must not blow the page up (pinch still works) */
+html { touch-action: manipulation; }
 body { background: #050207; color: var(--text); font: 300 16px/1.55 var(--font); letter-spacing: .005em; -webkit-font-smoothing: antialiased; }
 button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 input, textarea, select { font: inherit; color: inherit; }
@@ -404,3 +406,45 @@ p { margin: 0; }
 /* an empty error line takes no room */
 .err:empty { display: none; }
 #onbErr:empty { display: block; }
+
+/* ---------- v3: the one ask and Plus (17 Nov 2026) ---------- */
+.sheetwrap { position: absolute; inset: 0; z-index: 8; }
+.sheetwrap .scrim { position: absolute; inset: 0; background: rgba(5, 2, 7, .55); opacity: 0; transition: opacity .35s; }
+.sheetwrap .sheet {
+  position: absolute; left: 10px; right: 10px; bottom: calc(10px + env(safe-area-inset-bottom, 0px)); max-height: calc(100% - 40px); overflow: auto;
+  display: grid; gap: 14px; padding: 26px 22px 22px; border-radius: 30px; background: rgba(24, 10, 28, .92);
+  transform: translateY(40px); opacity: 0; transition: transform .5s var(--sheet), opacity .3s;
+}
+.sheetwrap.on .scrim { opacity: 1; }
+.sheetwrap.on .sheet { transform: none; opacity: 1; }
+.sheet .x, .askcard .x {
+  justify-self: end; width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--hair-strong); color: var(--dim); font-size: 13px;
+  display: grid; place-items: center;
+}
+.sheet .seg small { font-size: 11.5px; opacity: .7; }
+.plus-h { font: 400 38px/1.02 var(--display); margin: -18px 0 0; }
+.plus-h em { color: #F6BCD6; }
+.plus-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 7px; font-size: 15px; }
+.plus-list li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; }
+.plus-list li::before { content: "✦"; color: #F6BCD6; font-size: 12px; line-height: 1.9; }
+.plus-opts { display: grid; gap: 8px; }
+.plus-opt {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 13px 16px; border-radius: 18px; text-align: left;
+  border: 1px solid var(--hair); background: var(--glass); transition: border-color .3s, background .3s;
+}
+.plus-opt[aria-checked="true"] { border-color: var(--text); background: var(--glass-2); }
+.plus-opt b { font-weight: 400; font-size: 15.5px; }
+.plus-opt .tag { display: block; font-size: 12px; color: #F6BCD6; }
+.sheet .fine { font-size: 12px; line-height: 1.45; color: var(--dim); text-align: center; }
+.sheet .free { font-size: 13px; text-align: center; border-top: 1px solid var(--hair); padding-top: 12px; }
+.link.sm { font-size: 14px; }
+.plustag {
+  display: inline-block; margin-left: 6px; padding: 1px 7px; border-radius: 99px; border: 1px solid var(--hair-strong);
+  font: 400 10px/1.5 var(--font); letter-spacing: .12em; text-transform: uppercase; color: var(--dim); vertical-align: 2px;
+}
+.dial .item .plustag { display: block; margin: 4px auto 0; width: max-content; }
+.askcard { display: grid; gap: 6px; margin-top: 6px; }
+.askcard .x { position: absolute; right: 14px; top: 14px; }
+.askcard { position: relative; }
+.askcard .link { justify-self: start; }
+.center { text-align: center; }

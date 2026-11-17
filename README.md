@@ -26,3 +26,18 @@ npm run demo                         # http://localhost:8880/?demo=1
 4. Up to 3 follow-up questions per reading, each with one clarifier card.
 
 Data lives in `server/data/` (git-ignored).
+
+## The iOS app (Capacitor)
+
+The same client, packed as an iOS app (`ios/`, Capacitor 8 with Swift Package Manager).
+
+```bash
+npm install --ignore-scripts      # Capacitor itself
+npm run ios                       # copies client/ into the app and opens Xcode
+```
+
+- The app talks to the server named in `client/config.js` (`nativeApi`). The Simulator reaches the Mac at `localhost`; a real iPhone needs the Mac's address on the same Wi-Fi, and the server running.
+- `nativeDemo: true` uses the demo server's stand-in store, so Plus can be tried without App Store accounts. Run the server with `DEMO=1`.
+- After any change in `client/`, run `npm run ios:sync` (or `npm run ios`).
+- Not wired yet: real purchases (RevenueCat), push (APNs) and the native review prompt. The client calls `window.NineStore.purchase / restore / requestPush / requestReview` when they exist.
+

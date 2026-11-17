@@ -133,15 +133,34 @@ test('Nine of Cups: rank_up when 20 cards are seen', async () => {
   assert.deepEqual(ups, [[6, 'Knight']]);
 });
 
-test('a skipped day breaks the streak (not in lull)', async () => {
+test('two skipped days break the streak (not in lull)', async () => {
   const { app, user, now } = setup({ claude: fakeClaude({ text: STAR }) });
   await readOnce(app, user, 'bad_star');
   now.days(1);
   await readOnce(app, user, 'bad_star');
-  now.days(2);
+  now.days(3);
   const { picked } = await readOnce(app, user, 'bad_star');
   assert.ok(picked.unlocks.some((u) => u.type === 'streak_broken' && u.previous === 2));
   assert.ok(picked.unlocks.some((u) => u.type === 'streak_updated' && u.streak === 1));
+});
+
+test('one skipped day uses the weekly pause; a second within 7 days breaks it', async () => {
+  const { app, user, now } = setup({ claude: fakeClaude({ text: STAR }) });
+  await readOnce(app, user, 'bad_star');
+  now.days(1);
+  await readOnce(app, user, 'bad_star');
+  now.days(2); // one day missed
+  let { picked } = await readOnce(app, user, 'bad_star');
+  assert.ok(picked.unlocks.some((u) => u.type === 'streak_paused' && u.streak === 3 && u.pauses_left === 0));
+  assert.ok(!picked.unlocks.some((u) => u.type === 'streak_broken'));
+  assert.equal(app.today(user, ctx('bad_star')).pauses_left, 0);
+  now.days(2); // another missed day, 2 days after the first pause
+  ({ picked } = await readOnce(app, user, 'bad_star'));
+  assert.ok(picked.unlocks.some((u) => u.type === 'streak_broken' && u.previous === 3));
+  now.days(1);
+  await readOnce(app, user, 'bad_star');
+  now.days(6); // a week after the first pause: a new one is free
+  assert.equal(app.today(user, ctx('bad_star')).pauses_left, 1);
 });
 
 test('Bad Star: check-in, hit rate, calendar, history', async () => {

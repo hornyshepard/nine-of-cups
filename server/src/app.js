@@ -8,6 +8,9 @@ import { neutralize } from './neutral.js';
 import { zodiacOf, decanCard, birthCards, yearCard, parseBirthDate } from './astro.js';
 import { MODES, AREAS, PERIODS, SIZES, buildSpread } from './spreads.js';
 import { titlesOnPick, titlesOnDo, titlesOnCheckin, TITLES } from './titles.js';
+import { MODELS } from './claude.js';
+import { FREE_LIMITS, OFFER, isPlus, planOut, priceSet, planFromStoreEvent } from './plus.js';
+import { choosePrompt, activeOffer, ANSWERS } from './arbiter.js';
 
 export class ApiError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -30,6 +33,10 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   // ---------- helpers ----------
 
   const q = (sql) => db.prepare(sql);
+  const userRow = (userId) => q('SELECT * FROM users WHERE id = ?').get(userId);
+  const plusNow = (userId) => isPlus(userRow(userId), now());
+  const followupLimit = (userId) => (plusNow(userId) ? MAX_FOLLOWUPS : FREE_LIMITS.followups);
+  const plusRequired = (entitlement, message) => new ApiError(402, 'plus_required', message, { entitlement });
 
   function logEvent(user, brand, type, payload) {
     q('INSERT INTO events (user_id, brand, type, payload, created_at) VALUES (?, ?, ?, ?, ?)')
@@ -80,7 +87,9 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     if (demo && r.neutral) out.neutral_debug = r.neutral.question;
     if (withFollowups && !r.parent_id) {
       out.followups = followupsOf(r.id).map((f) => readingOut(f, { withFollowups: false }));
-      out.followups_left = Math.max(0, MAX_FOLLOWUPS - out.followups.length);
+      const limit = followupLimit(r.user_id);
+      out.followups_left = Math.max(0, limit - out.followups.length);
+      out.followups_limit = limit;
     }
     return out;
   }
@@ -88,13 +97,33 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   const followupsOf = (id) => q('SELECT * FROM readings WHERE parent_id = ? ORDER BY created_at').all(id).map(rowToReading);
 
   // Days in a row ending today or yesterday (a streak is not lost until a day is skipped).
-  function streakOf(days, today) {
-    const set = new Set(days);
-    let day = set.has(today) ? today : addDays(today, -1);
+  // One weekly pause (plan of 16 Nov 2026, streak S1): a single missed day is
+  // covered on its own when no other pause was used in the 6 days before it.
+  // Paused days keep the streak but do not add to it.
+  function streakInfo(days, today) {
+    const sorted = [...new Set(days)].filter((d) => d <= today).sort();
     let n = 0;
-    while (set.has(day)) { n++; day = addDays(day, -1); }
-    return n;
+    let last = null;
+    let lastPause = null;
+    const pauseFree = (day) => !lastPause || daysBetween(lastPause, day) >= 7;
+    for (const d of sorted) {
+      const gap = last ? daysBetween(last, d) : 1;
+      if (gap === 1) n++;
+      else if (gap === 2 && pauseFree(addDays(d, -1))) { lastPause = addDays(d, -1); n++; }
+      else n = 1;
+      last = d;
+    }
+    // Still alive: read today or yesterday, or the day before with yesterday paused.
+    const yesterday = addDays(today, -1);
+    let pending = false;
+    if (!last || (last !== today && last !== yesterday)) {
+      if (last && last === addDays(today, -2) && pauseFree(yesterday)) pending = true;
+      else n = 0;
+    }
+    const pauses_left = pending || (lastPause && daysBetween(lastPause, today) < 7) ? 0 : 1;
+    return { streak: n, pauses_left };
   }
+  const streakOf = (days, today) => streakInfo(days, today).streak;
 
   const countedDays = (readings) => [...new Set(readings.filter((r) => !r.demo).map((r) => r.day))];
 
@@ -142,7 +171,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   }
 
   function getMe(user, { tz }) {
-    return profileOf(user, tz);
+    return { ...profileOf(user, tz), ...planOut(user, now()), notifications: notifPrefs(user) };
   }
 
   function updateMe(user, body, { tz }) {
@@ -179,7 +208,8 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     }
     if (body.onboarded === true && !user.onboarded_at) set.onboarded_at = now();
     for (const [k, v] of Object.entries(set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
-    return profileOf(q('SELECT * FROM users WHERE id = ?').get(user.id), tz);
+    const fresh = userRow(user.id);
+    return { ...profileOf(fresh, tz), ...planOut(fresh, now()), notifications: notifPrefs(fresh) };
   }
 
   // ---------- 1. Ask ----------
@@ -198,6 +228,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   function today(user, { brand, tz }) {
     const day = appDay(now(), tz);
+    if (user.tz !== tz) q('UPDATE users SET tz = ? WHERE id = ?').run(tz, user.id); // the scheduler sends in the person's zone
     const readings = readingsOf(user, brand);
     const todays = readings.find((r) => r.day === day && !r.demo && isDaily(r));
     let pending = null;
@@ -212,10 +243,15 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       day_number: daysBetween(user.joined_day, day) + 1,
       joined_at: user.joined_day,
       streak: streakOf(countedDays(readings), day),
+      pauses_left: streakInfo(countedDays(readings), day).pauses_left,
       readings_left: todays ? 0 : 1,
       today_reading: todays ? readingOut(todays) : null,
       pending_checkin: pending,
       plans: activePlans(readings, day),
+      ...planOut(userRow(user.id), now()),
+      prompt: promptFor(userRow(user.id), brand, day, readings),
+      offer: activeOffer(promptHistory(user, brand), now(), plusNow(user.id)),
+      notifications_paused: !!userRow(user.id).notif_paused,
     };
   }
 
@@ -278,6 +314,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     if (mode === 'question' || mode === 'open') {
       const size = body.size ?? 3;
       if (!SIZES[mode].includes(size)) throw new ApiError(400, 'invalid_input', `size must be one of ${SIZES[mode].join(', ')}.`, { field: 'size' });
+      if (!FREE_LIMITS.question_sizes.includes(size) && !plusNow(user.id)) throw plusRequired('five_cards', 'Five-card spreads are part of Plus.');
       assertCanRead(user, brand, tz, isDemo, mode);
       spread = buildSpread({ mode, size });
     } else if (mode === 'planner') {
@@ -287,6 +324,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
         throw new ApiError(400, 'invalid_input', `areas must be 1 to 4 of ${Object.keys(AREAS).join(', ')}.`, { field: 'areas' });
       }
       if (!(period in PERIODS)) throw new ApiError(400, 'invalid_input', `period must be one of ${Object.keys(PERIODS).join(', ')}.`, { field: 'period' });
+      if (!FREE_LIMITS.planner_periods.includes(period) && !plusNow(user.id)) throw plusRequired('planner_long', 'Plans for a month or longer are part of Plus.');
       assertCanRead(user, brand, tz, isDemo, mode, period, areas);
       spread = buildSpread({ mode, areas, period, day: appDay(now(), tz) });
     } else {
@@ -356,10 +394,13 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     const prevDays = countedDays(before);
     if (!prevDays.includes(reading.day)) {
       const last = prevDays.at(-1);
+      const nowInfo = streakInfo([...prevDays, reading.day], reading.day);
       if (last && daysBetween(last, reading.day) > 1 && brand !== 'lull') {
-        unlocks.push(logEvent(user, brand, 'streak_broken', { previous: streakOf(prevDays, last) }));
+        const previous = streakOf(prevDays, last);
+        if (nowInfo.streak > 1) unlocks.push(logEvent(user, brand, 'streak_paused', { streak: nowInfo.streak, pauses_left: nowInfo.pauses_left }));
+        else unlocks.push(logEvent(user, brand, 'streak_broken', { previous }));
       }
-      unlocks.push(logEvent(user, brand, 'streak_updated', { streak: streakOf([...prevDays, reading.day], reading.day) }));
+      unlocks.push(logEvent(user, brand, 'streak_updated', { streak: nowInfo.streak }));
     }
     if (brand === 'nine_of_cups') {
       const seenBefore = new Set(before.flatMap((r) => r.cards.map((c) => c.id))).size;
@@ -391,9 +432,11 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
         reading.neutral = await neutralize({ claude, text: reading.situation, mode: reading.mode });
         q('UPDATE readings SET neutral = ? WHERE id = ?').run(JSON.stringify(reading.neutral), reading.id);
       }
-      const result = await generateReading({ claude, reading, emit: (e, d) => storeEvent(reading.id, e, d) });
+      const result = await generateReading({ claude, reading, model: modelFor(user, reading), emit: (e, d) => storeEvent(reading.id, e, d) });
       if (result.error) console.error('claude call failed, using the card meanings:', reading.id, result.error.message);
-      q('UPDATE readings SET fields = ?, status = ? WHERE id = ?').run(JSON.stringify(result.fields), result.status, reading.id);
+      const u = result.usage ?? {};
+      q('UPDATE readings SET fields = ?, status = ?, model = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ? WHERE id = ?')
+        .run(JSON.stringify(result.fields), result.status, result.model ?? null, u.input_tokens ?? null, u.output_tokens ?? null, u.cache_read_tokens ?? null, reading.id);
       const full = readingOut(ownReading(user, reading.id));
       logEvent(user, reading.brand, 'reading_completed', { reading_id: reading.id, status: result.status });
       storeEvent(reading.id, 'done', { status: result.status, reading: full });
@@ -404,6 +447,15 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     generations.set(reading.id, done);
   }
   const generations = new Map();
+
+  // The deep reading (five cards, plans of a month or longer) has its own model;
+  // otherwise Plus and free can read on different models (see claude.js).
+  function modelFor(user, reading) {
+    const deep = (reading.mode === 'question' && reading.cards.length === 5)
+      || (reading.mode === 'planner' && !FREE_LIMITS.planner_periods.includes(reading.period));
+    if (deep) return MODELS.deep;
+    return plusNow(user.id) ? MODELS.plus : MODELS.free;
+  }
 
   // Replays stored events after `afterSeq`, then follows live ones until done.
   function subscribe(user, readingId, afterSeq, send) {
@@ -437,6 +489,8 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     const text = validText(question, 'question', { required: true });
     if (root.status === 'streaming') throw new ApiError(409, 'reading_not_ready', 'Wait for the reading to finish first.');
     const earlier = followupsOf(root.id);
+    const limit = followupLimit(user.id);
+    if (earlier.length >= limit && limit < MAX_FOLLOWUPS) throw plusRequired('followups_3', 'More follow-up questions are part of Plus.');
     if (earlier.length >= MAX_FOLLOWUPS) {
       throw new ApiError(409, 'followup_limit', `A reading takes up to ${MAX_FOLLOWUPS} follow-up questions. Start a new reading for more.`);
     }
@@ -479,7 +533,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     unlocks.unshift(logEvent(user, root.brand, 'followup_asked', { reading_id: reading.id, parent_id: root.id }));
     startGeneration(user, reading);
     return {
-      reading_id: reading.id, parent_id: root.id, followups_left: MAX_FOLLOWUPS - earlier.length - 1,
+      reading_id: reading.id, parent_id: root.id, followups_left: limit - earlier.length - 1,
       cards: cards.map((c) => cardOut(c, spread.positions[0], c.first_time)), unlocks,
     };
   }
@@ -591,9 +645,214 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     return out;
   }
 
+  // ---------- asks (the arbiter) ----------
+
+  function promptHistory(user, brand) {
+    return q('SELECT * FROM user_prompts WHERE user_id = ? AND brand = ? ORDER BY shown_at').all(user.id, brand)
+      .map((h) => ({ ...h, data: JSON.parse(h.data) }));
+  }
+
+  const promptOut = (h) => ({ id: h.id, type: h.type, ...h.data });
+
+  // At most one ask a day: the one already shown today until it is answered,
+  // otherwise whatever the arbiter picks, recorded as shown.
+  function promptFor(user, brand, day, readings) {
+    const history = promptHistory(user, brand);
+    const todays = history.filter((h) => h.shown_day === day);
+    if (todays.length) return todays.find((h) => !h.answer) ? promptOut(todays.find((h) => !h.answer)) : null;
+    const finished = readings.filter((r) => !r.demo && !r.parent_id && r.status !== 'streaming');
+    const seenCards = new Set(readings.flatMap((r) => r.cards.map((c) => c.id))).size;
+    const pick = choosePrompt({ user, day, readings: finished, history, plus: isPlus(user, now()), nowMs: now(), seenCards });
+    if (!pick) return null;
+    const row = { id: id('p'), type: pick.type, data: pick.data };
+    q('INSERT INTO user_prompts (id, user_id, brand, type, data, shown_at, shown_day) VALUES (?, ?, ?, ?, ?, ?, ?)')
+      .run(row.id, user.id, brand, row.type, JSON.stringify(row.data), now(), day);
+    logEvent(user, brand, 'prompt_shown', { id: row.id, type: row.type });
+    return promptOut(row);
+  }
+
+  function answerPrompt(user, promptId, { answer, time }) {
+    const row = q('SELECT * FROM user_prompts WHERE id = ? AND user_id = ?').get(promptId, user.id);
+    if (!row) throw new ApiError(404, 'not_found', 'No such prompt.');
+    if (!ANSWERS.includes(answer)) throw new ApiError(400, 'invalid_input', `answer must be one of ${ANSWERS.join(', ')}.`, { field: 'answer' });
+    if (!row.answer) {
+      q('UPDATE user_prompts SET answer = ?, answered_at = ? WHERE id = ?').run(answer, now(), row.id);
+      logEvent(user, row.brand, 'prompt_answered', { id: row.id, type: row.type, answer });
+    }
+    // "Remind me" on the notifications ask turns the daily reminder on at the chosen time.
+    if (row.type === 'notifications' && answer === 'yes') updateNotifications(user, { daily: time ?? '08:00' }, { brand: row.brand });
+    return { id: row.id, type: row.type, answer: row.answer ?? answer };
+  }
+
+  // ---------- notifications ----------
+
+  const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+  function notifPrefs(user) {
+    const [from, to] = (user.notif_quiet ?? '21:00-08:00').split('-');
+    return {
+      daily: user.notif_daily ?? null, deep: !!user.notif_deep, planner: !!user.notif_planner,
+      monthly: !!user.notif_monthly, quiet: [from, to], paused: !!user.notif_paused,
+    };
+  }
+
+  function getNotifications(user) {
+    return notifPrefs(userRow(user.id));
+  }
+
+  function updateNotifications(user, body, { brand = 'nine_of_cups' } = {}) {
+    const set = {};
+    if ('daily' in body) {
+      if (body.daily !== null && !TIME.test(body.daily)) throw new ApiError(400, 'invalid_input', 'daily must be "HH:MM" or null.', { field: 'daily' });
+      set.notif_daily = body.daily;
+      if (body.daily) set.notif_paused = 0; // turning reminders on again lifts the automatic pause
+    }
+    for (const k of ['deep', 'planner', 'monthly']) {
+      if (k in body) {
+        if (typeof body[k] !== 'boolean') throw new ApiError(400, 'invalid_input', `${k} must be true or false.`, { field: k });
+        set[`notif_${k}`] = body[k] ? 1 : 0;
+      }
+    }
+    if ('quiet' in body) {
+      const qv = body.quiet;
+      if (!Array.isArray(qv) || qv.length !== 2 || !qv.every((t) => TIME.test(t))) throw new ApiError(400, 'invalid_input', 'quiet must be ["HH:MM", "HH:MM"].', { field: 'quiet' });
+      set.notif_quiet = qv.join('-');
+    }
+    if ('paused' in body) {
+      if (typeof body.paused !== 'boolean') throw new ApiError(400, 'invalid_input', 'paused must be true or false.', { field: 'paused' });
+      set.notif_paused = body.paused ? 1 : 0;
+    }
+    const before = userRow(user.id);
+    for (const [k, v] of Object.entries(set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
+    if ('notif_daily' in set && before.notif_daily && !set.notif_daily) logEvent(user, brand, 'notif_disabled', { reason: 'user' });
+    return notifPrefs(userRow(user.id));
+  }
+
+  function addDevice(user, { platform, token }) {
+    if (!['ios', 'android', 'web'].includes(platform)) throw new ApiError(400, 'invalid_input', 'platform must be ios, android or web.', { field: 'platform' });
+    if (typeof token !== 'string' || !token || token.length > 4096) throw new ApiError(400, 'invalid_input', 'token must be a string.', { field: 'token' });
+    q('INSERT OR IGNORE INTO devices (user_id, platform, token, created_at) VALUES (?, ?, ?, ?)').run(user.id, platform, token, now());
+    return { platform, registered: true };
+  }
+
+  function notificationOpened(user, notifId) {
+    const n = q('SELECT * FROM notifications WHERE id = ? AND user_id = ?').get(notifId, user.id);
+    if (!n) throw new ApiError(404, 'not_found', 'No such notification.');
+    if (!n.opened_at) {
+      q('UPDATE notifications SET opened_at = ? WHERE id = ?').run(now(), n.id);
+      logEvent(user, n.brand, 'notif_opened', { id: n.id, kind: n.kind });
+    }
+    return { opened: true };
+  }
+
+  // ---------- Plus ----------
+
+  function plusInfo(user, { brand }) {
+    const fresh = userRow(user.id);
+    return {
+      ...planOut(fresh, now()),
+      currency: 'EUR',
+      products: priceSet(),
+      offer: activeOffer(promptHistory(user, brand), now(), isPlus(fresh, now())),
+      free: FREE_LIMITS,
+    };
+  }
+
+  // The store's webhook (RevenueCat): Authorization must carry BILLING_WEBHOOK_SECRET.
+  function billingWebhook(body, authorization) {
+    const secret = process.env.BILLING_WEBHOOK_SECRET;
+    if (!secret) throw new ApiError(404, 'not_found', 'No such endpoint.');
+    if (authorization !== secret && authorization !== `Bearer ${secret}`) throw new ApiError(401, 'unauthorized', 'Bad webhook secret.');
+    const ev = body?.event;
+    if (!ev || typeof ev.app_user_id !== 'string') throw new ApiError(400, 'invalid_input', 'event.app_user_id is missing.');
+    const user = userRow(ev.app_user_id);
+    if (!user) return { ok: true, ignored: 'unknown user' }; // anonymous store ids before the app logs in
+    const change = planFromStoreEvent(ev);
+    if (!change) return { ok: true, ignored: ev.type };
+    for (const [k, v] of Object.entries(change.set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
+    if (change.event) logEvent(user, 'nine_of_cups', change.event, { product: ev.product_id, store: ev.store ?? null, type: ev.type });
+    return { ok: true };
+  }
+
+  // Demo server only: stands in for the store, so the whole Plus flow can be tried without accounts.
+  function devPlus(user, { product_id = 'plus_yearly', plan = 'plus', offer = false }) {
+    if (!demo) throw new ApiError(404, 'not_found', 'No such endpoint.');
+    if (plan === 'free') {
+      q('UPDATE users SET plus_until = NULL, plus_trial = 0, plus_renews = 0, plus_product = NULL WHERE id = ?').run(user.id);
+      return planOut(userRow(user.id), now());
+    }
+    const product = offer ? OFFER.product : priceSet().find((p) => p.id === product_id);
+    if (!product) throw new ApiError(400, 'invalid_input', 'Unknown product.', { field: 'product_id' });
+    const days = product.trial_days || { week: 7, month: 30, year: 365 }[product.period];
+    const ev = {
+      type: 'INITIAL_PURCHASE', app_user_id: user.id, product_id: product.id,
+      period_type: product.trial_days ? 'TRIAL' : 'NORMAL', expiration_at_ms: now() + days * 86400_000,
+    };
+    const change = planFromStoreEvent(ev);
+    for (const [k, v] of Object.entries(change.set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
+    logEvent(user, 'nine_of_cups', change.event, { product: product.id, store: 'demo' });
+    return planOut(userRow(user.id), now());
+  }
+
+  const CLIENT_EVENTS = ['paywall_viewed', 'paywall_closed', 'plus_card_tapped', 'review_requested'];
+
+  function trackEvent(user, { type, payload = {} }, { brand }) {
+    if (!CLIENT_EVENTS.includes(type)) throw new ApiError(400, 'invalid_input', `type must be one of ${CLIENT_EVENTS.join(', ')}.`, { field: 'type' });
+    if (typeof payload !== 'object' || payload === null || JSON.stringify(payload).length > 1000) throw new ApiError(400, 'invalid_input', 'payload must be a small object.', { field: 'payload' });
+    logEvent(user, brand, type, payload);
+    return { ok: true };
+  }
+
+  // ---------- history and the month ----------
+
+  // Free: the last 30 days. Plus: everything.
+  function history(user, { brand, tz }) {
+    const day = appDay(now(), tz);
+    const all = readingsOf(user, brand).filter((r) => !r.demo && !r.parent_id).reverse();
+    const full = plusNow(user.id);
+    const shown = full ? all : all.filter((r) => daysBetween(r.day, day) < FREE_LIMITS.history_days);
+    return {
+      readings: shown.map((r) => ({
+        id: r.id, date: r.day, mode: r.mode, period: r.period, title: r.fields.TITLE ?? null,
+        cards: r.cards.map((c) => c.id), do_accepted: r.do_accepted,
+      })),
+      hidden: all.length - shown.length,
+      limit_days: full ? null : FREE_LIMITS.history_days,
+    };
+  }
+
+  // The month in cards. Free sees the counts; Plus sees the whole recap.
+  function recap(user, { brand, tz, month }) {
+    const day = appDay(now(), tz);
+    const m = month ?? addDays(`${day.slice(0, 7)}-01`, -1).slice(0, 7);
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m)) throw new ApiError(400, 'invalid_input', 'month must be YYYY-MM.', { field: 'month' });
+    const all = readingsOf(user, brand).filter((r) => !r.demo);
+    const inMonth = all.filter((r) => r.day.startsWith(m));
+    const before = new Set(all.filter((r) => r.day < `${m}-01`).flatMap((r) => r.cards.map((c) => c.id)));
+    const count = new Map();
+    for (const r of inMonth) for (const c of r.cards) count.set(c.id, (count.get(c.id) ?? 0) + 1);
+    const base = { month: m, readings: inMonth.filter((r) => !r.parent_id).length, days: new Set(inMonth.map((r) => r.day)).size };
+    if (!plusNow(user.id)) return { ...base, locked: true };
+    const bySuit = {};
+    for (const [cid, n] of count) { const suit = CARD_BY_ID.get(cid).suit; bySuit[suit] = (bySuit[suit] ?? 0) + n; }
+    return {
+      ...base, locked: false,
+      returning: [...count].filter(([, n]) => n >= 2).sort((a, b) => b[1] - a[1]).map(([id, times]) => ({ id, name: CARD_BY_ID.get(id).name, times })),
+      new_cards: [...count.keys()].filter((cid) => !before.has(cid)).length,
+      top_suit: Object.entries(bySuit).sort((a, b) => b[1] - a[1])[0]?.[0] ?? null,
+      wishes_done: inMonth.filter((r) => r.do_accepted).length,
+      titles: inMonth.filter((r) => !r.parent_id && r.fields.TITLE).map((r) => ({ date: r.day, title: r.fields.TITLE })),
+    };
+  }
+
+  // Shared with the notification scheduler.
+  const offerFor = (user, brand) => activeOffer(promptHistory(user, brand), now(), isPlus(user, now()));
+
   return {
     createUser, userByToken, getMe, updateMe, today, checkin, createDraw, pick, subscribe, getReading,
     acceptDo, setMood, progress, followUp,
+    answerPrompt, getNotifications, updateNotifications, addDevice, notificationOpened,
+    plusInfo, billingWebhook, devPlus, trackEvent, history, recap, offerFor,
     // For tests: wait until a reading's generation has finished.
     settled: (readingId) => generations.get(readingId),
   };

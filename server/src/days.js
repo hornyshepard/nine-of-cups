@@ -20,6 +20,20 @@ function localParts(ms, tz) {
   return { date: `${get('year')}-${get('month')}-${get('day')}`, hour: Number(get('hour')) };
 }
 
+// The wall clock in the person's zone: "HH:MM", the calendar date, the weekday
+// (0 = Sunday). Used by the notification scheduler.
+export function localClock(ms, tz) {
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', weekday: 'short',
+  }).formatToParts(new Date(ms));
+  const get = (type) => parts.find((p) => p.type === type).value;
+  return {
+    date: `${get('year')}-${get('month')}-${get('day')}`,
+    time: `${get('hour')}:${get('minute')}`,
+    weekday: ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].indexOf(get('weekday')),
+  };
+}
+
 // The local hour on the wall clock (0-23), used for The Night Owl.
 export function localHour(ms, tz) {
   return localParts(ms, tz).hour;

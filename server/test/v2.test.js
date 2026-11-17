@@ -72,7 +72,7 @@ const answer = (labels) => labels.map((l) => `${l}: text for ${l}`).join('\n');
 test('question mode: a 5-card reading, read card by card', async () => {
   const spread = buildSpread({ mode: 'question', size: 5 });
   const claude = fakeClaude({ text: answer(spread.labels) });
-  const { app, user } = setup({ claude });
+  const { app, user } = setup({ claude, plus: true });
   app.updateMe(user, { birth_date: '1969-04-07', tone: 'gentle', reversals: true, onboarded: true }, ctx);
   const draw = app.createDraw(user, { mode: 'question', size: 5, situation: 'Will he call me back?' }, ctx);
   assert.equal(draw.spread.picks, 5);
@@ -106,7 +106,7 @@ test('open mode needs no situation; reversals off keeps cards upright', async ()
 });
 
 test('planner: per-area cards, one reading per area and period, separate from the daily one', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: '' }) });
+  const { app, user, now } = setup({ claude: fakeClaude({ text: '' }), plus: true });
   const d = app.createDraw(user, { mode: 'planner', areas: ['love', 'work'], period: 'month' }, ctx);
   assert.equal(d.spread.picks, 1 + 4 + 4);
   assert.equal(d.spread.slots, 20);
@@ -159,7 +159,7 @@ test('the planner prompt names the period, the areas and the positions', () => {
 
 test('follow-ups: a clarifier card read against the first reading, up to 3', async () => {
   const claude = fakeClaude({ text: '' });
-  const { app, user } = setup({ claude, random: seq([0.5, 0.9]) });
+  const { app, user } = setup({ claude, random: seq([0.5, 0.9]), plus: true });
   const draw = app.createDraw(user, { mode: 'question', size: 3, situation: 'Should I take the job in Amsterdam?' }, ctx);
   const picked = app.pick(user, draw.draw_id, { slots: [0, 1, 2] }, { tz: TZ });
   expectError(() => app.followUp(user, picked.reading_id, { question: 'And my friends?' }, { tz: TZ }), 'reading_not_ready');

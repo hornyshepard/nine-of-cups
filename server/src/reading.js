@@ -290,28 +290,31 @@ export function fallbackFields(reading) {
 
 // Runs Claude for one reading and returns { fields, status }. `emit` gets the
 // SSE events as they happen. status: complete | partial | fallback.
-export async function generateReading({ claude, reading, emit }) {
+// `model` picks who reads it; the result also carries the model that served it
+// and the token usage, so the cost of every reading is on record.
+export async function generateReading({ claude, reading, emit, model }) {
   const { labels } = spreadOf(reading);
   const fallback = fallbackFields(reading);
   let parser = createFieldParser(labels, emit);
   let stop = null;
   let fields = {};
   let anyText = false;
+  const meter = { model: model ?? null, usage: null };
 
   try {
-    for await (const ev of claude.stream(buildPrompt(reading))) {
+    for await (const ev of claude.stream({ ...buildPrompt(reading), model })) {
       if (ev.type === 'text') { anyText = true; parser.feed(ev.text); }
       else if (ev.type === 'reset') { emit('reset', {}); parser = createFieldParser(labels, emit); }
-      else if (ev.type === 'stop') stop = ev.reason;
+      else if (ev.type === 'stop') { stop = ev.reason; meter.model = ev.model ?? meter.model; meter.usage = ev.usage ?? null; }
     }
     fields = parser.end();
   } catch (err) {
-    if (!anyText) return { fields: fallback, status: 'fallback', error: err };
+    if (!anyText) return { fields: fallback, status: 'fallback', error: err, ...meter };
     fields = parser.end();
     stop = 'error';
   }
 
-  if (stop === 'refusal') return { fields: fallback, status: 'fallback' };
+  if (stop === 'refusal') return { fields: fallback, status: 'fallback', ...meter };
 
   const out = {};
   let missing = 0;
@@ -319,6 +322,6 @@ export async function generateReading({ claude, reading, emit }) {
     if (fields[l] && !failsCheck(fields[l])) out[l] = fields[l];
     else { out[l] = fallback[l]; missing++; }
   }
-  if (missing === labels.length) return { fields: fallback, status: 'fallback' };
-  return { fields: out, status: missing || stop === 'max_tokens' || stop === 'error' ? 'partial' : 'complete' };
+  if (missing === labels.length) return { fields: fallback, status: 'fallback', ...meter };
+  return { fields: out, status: missing || stop === 'max_tokens' || stop === 'error' ? 'partial' : 'complete', ...meter };
 }
