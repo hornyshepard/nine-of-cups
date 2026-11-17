@@ -5,3 +5,9 @@ server/data/
 *.db-shm
 *.db-wal
 .DS_Store
+
+# Competitive research: never commit third-party APKs or screen captures of other apps
+research/**/apk-extract/*.apk
+research/**/apk-extract/*.apkm
+*.apk
+*.apkm

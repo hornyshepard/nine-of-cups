@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Painted deck samples</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,400;0,500;1,400;1,500&family=Hanken+Grotesk:wght@300&display=swap" rel="stylesheet">
+<style>
+  /* A throwaway preview of the painted cards in the app's card frame. */
+  body { margin: 0; min-height: 100vh; background: radial-gradient(80% 50% at 50% 0%, #2A0F2E, #0C0610 70%); color: #F7F1F5; font: 300 15px/1.5 'Hanken Grotesk', sans-serif; }
+  main { max-width: 1100px; margin: 0 auto; padding: 40px 16px 60px; }
+  h1 { font: 400 40px/1.1 'Cormorant Garamond', serif; margin: 0 0 6px; }
+  p { color: rgba(247, 241, 245, .45); margin: 0 0 32px; }
+  .row { display: flex; flex-wrap: wrap; gap: 28px; justify-content: center; }
+  .card {
+    --w: 220px; width: var(--w); aspect-ratio: 5 / 8.4; border-radius: calc(var(--w) * .07); position: relative; overflow: hidden;
+    background: #1A0A22 center / cover no-repeat; border: 1px solid rgba(255, 255, 255, .28);
+    box-shadow: 0 0 calc(var(--w) * .45) calc(var(--w) * -.12) rgba(224, 90, 155, .55), 0 12px 26px -12px rgba(0, 0, 0, .7);
+  }
+  .card::before { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(12, 6, 16, .55), transparent 18%, transparent 78%, rgba(12, 6, 16, .7)); }
+  .card::after { content: ""; position: absolute; inset: calc(var(--w) * .045); border: 1px solid rgba(247, 241, 245, .35); border-radius: calc(var(--w) * .05); }
+  .card .n, .card .nm { position: absolute; left: 0; right: 0; text-align: center; color: #F7F1F5; text-shadow: 0 1px 8px rgba(12, 6, 16, .6); z-index: 1; }
+  .card .n { top: calc(var(--w) * .08); font: italic 500 calc(var(--w) * .13)/1 'Cormorant Garamond', serif; }
+  .card .nm { bottom: calc(var(--w) * .09); font: 500 calc(var(--w) * .1)/1 'Cormorant Garamond', serif; letter-spacing: .02em; }
+  .small .card { --w: 70px; }
+  h2 { font: italic 400 22px 'Cormorant Garamond', serif; margin: 48px 0 16px; color: rgba(247, 241, 245, .7); }
+</style>
+</head>
+<body>
+<main>
+  <h1>The painted deck</h1>
+  <p>Six samples, best take of each, in the card frame. Below: the same cards at the size they have in the reading.</p>
+  <div class="row" id="big"></div>
+  <h2>Small, as in a reading</h2>
+  <div class="row small" id="small"></div>
+</main>
+<script>
+  const cards = [
+    ['major_02-2', 'II', 'The High Priestess'],
+    ['major_06-2', 'VI', 'The Lovers'],
+    ['major_13', 'XIII', 'Death'],
+    ['major_17-2', 'XVII', 'The Star'],
+    ['cups_01-2', 'I', 'Ace of Cups'],
+    ['cups_09', 'IX', 'Nine of Cups'],
+  ];
+  const html = (small) => cards.map(([f, n, nm]) => `<div class="card" style="background-image:url(${f}.png)"><div class="n">${n}</div>${small ? '' : `<div class="nm">${nm}</div>`}</div>`).join('');
+  document.getElementById('big').innerHTML = html(false);
+  document.getElementById('small').innerHTML = html(true);
+</script>
+</body>
+</html>
