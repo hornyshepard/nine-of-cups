@@ -68,6 +68,8 @@ function context(req) {
 
 // SSE: replays from Last-Event-ID, then follows live events until `done`.
 function stream(app, user, readingId, req, res) {
+  // Check the reading before the 200 goes out: after the headers, a 404 can no longer be sent.
+  app.getReading(user, readingId);
   const after = Number(req.headers['last-event-id']) || 0;
   let sub;
   const write = ({ seq, event, data }) => {
@@ -94,7 +96,13 @@ const TYPES = {
 
 // The app's own client files, so one server runs the whole app.
 async function serveStatic(root, path, res) {
-  const rel = normalize(decodeURIComponent(path === '/' ? '/index.html' : path)).replace(/^([/\\])+/, '');
+  let decoded;
+  try {
+    decoded = decodeURIComponent(path === '/' ? '/index.html' : path);
+  } catch {
+    return send(res, 400, { error: { code: 'invalid_input', message: 'Bad URL.' } }); // e.g. "/%E0%A4%A"
+  }
+  const rel = normalize(decoded).replace(/^([/\\])+/, '');
   const file = join(root, rel);
   if (!file.startsWith(root + sep)) return send(res, 404, { error: { code: 'not_found', message: 'Not found.' } });
   try {
@@ -107,72 +115,80 @@ async function serveStatic(root, path, res) {
 }
 
 export function createHttpServer(app, { corsOrigin = '*', staticRoot = null } = {}) {
-  return createServer(async (req, res) => {
-    const reqPath = new URL(req.url, 'http://x').pathname;
-    if (staticRoot && req.method === 'GET' && !reqPath.startsWith('/api/')) return serveStatic(staticRoot, reqPath, res);
+  // Nothing a request does may reject unhandled: Node stops the whole process on that.
+  return createServer((req, res) => handle(app, req, res, { corsOrigin, staticRoot }).catch((err) => {
+    console.error(err);
+    if (res.headersSent) res.end();
+    else send(res, 500, { error: { code: 'server_error', message: 'Something went wrong.' } });
+  }));
+}
 
-    res.setHeader('access-control-allow-origin', corsOrigin);
-    res.setHeader('access-control-allow-headers', 'authorization, content-type, x-brand, x-timezone, x-demo, last-event-id');
-    res.setHeader('access-control-allow-methods', 'GET, POST, PUT, OPTIONS');
-    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+async function handle(app, req, res, { corsOrigin, staticRoot }) {
+  const reqPath = new URL(req.url, 'http://x').pathname;
+  if (staticRoot && req.method === 'GET' && !reqPath.startsWith('/api/')) return serveStatic(staticRoot, reqPath, res);
 
-    try {
-      const path = new URL(req.url, 'http://x').pathname;
-      const matches = ROUTES.map(([m, re, name, opts]) => ({ m, name, opts, args: path.match(re) })).filter((r) => r.args);
-      if (!matches.length) throw new ApiError(404, 'not_found', 'No such endpoint.');
-      const match = matches.find((r) => r.m === req.method);
-      if (!match) throw new ApiError(405, 'invalid_input', `Use ${matches.map((r) => r.m).join(' or ')}.`);
-      const param = match.args[1];
+  res.setHeader('access-control-allow-origin', corsOrigin);
+  res.setHeader('access-control-allow-headers', 'authorization, content-type, x-brand, x-timezone, x-demo, last-event-id');
+  res.setHeader('access-control-allow-methods', 'GET, POST, PUT, OPTIONS');
+  if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
-      if (match.name === 'createUser') {
-        const tz = req.headers['x-timezone'] || 'UTC';
-        if (!isValidTimezone(tz)) throw new ApiError(400, 'invalid_input', 'X-Timezone is not a valid IANA time zone.');
-        return send(res, 201, app.createUser(await readJson(req), { tz }));
-      }
+  try {
+    const path = new URL(req.url, 'http://x').pathname;
+    const matches = ROUTES.map(([m, re, name, opts]) => ({ m, name, opts, args: path.match(re) })).filter((r) => r.args);
+    if (!matches.length) throw new ApiError(404, 'not_found', 'No such endpoint.');
+    const match = matches.find((r) => r.m === req.method);
+    if (!match) throw new ApiError(405, 'invalid_input', `Use ${matches.map((r) => r.m).join(' or ')}.`);
+    const param = match.args[1];
 
-      if (match.name === 'billingWebhook') return send(res, 200, app.billingWebhook(await readJson(req), req.headers.authorization || ''));
-
-      const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-      const user = app.userByToken(token);
-      if (!user) throw new ApiError(401, 'unauthorized', 'Missing or unknown token.');
-
-      if (match.name === 'stream') return stream(app, user, param, req, res);
-      if (match.name === 'getReading') return send(res, 200, app.getReading(user, param));
-
-      const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'followUp', 'answerPrompt', 'getNotifications',
-        'updateNotifications', 'addDevice', 'notificationOpened', 'devPlus'].includes(match.name)
-        ? { tz: req.headers['x-timezone'] || 'UTC' }
-        : context(req);
-      const body = req.method === 'GET' ? {} : await readJson(req);
-      const result = {
-        getMe: () => app.getMe(user, ctx),
-        updateMe: () => app.updateMe(user, body, ctx),
-        today: () => app.today(user, ctx),
-        checkin: () => app.checkin(user, body, ctx),
-        createDraw: () => app.createDraw(user, body, ctx),
-        pick: () => app.pick(user, param, body, ctx),
-        acceptDo: () => app.acceptDo(user, param),
-        followUp: () => app.followUp(user, param, body, ctx),
-        setMood: () => app.setMood(user, param, body),
-        progress: () => app.progress(user, ctx),
-        answerPrompt: () => app.answerPrompt(user, param, body),
-        getNotifications: () => app.getNotifications(user),
-        updateNotifications: () => app.updateNotifications(user, body),
-        addDevice: () => app.addDevice(user, body),
-        notificationOpened: () => app.notificationOpened(user, param),
-        plusInfo: () => app.plusInfo(user, ctx),
-        devPlus: () => app.devPlus(user, body),
-        trackEvent: () => app.trackEvent(user, body, ctx),
-        history: () => app.history(user, ctx),
-        recap: () => app.recap(user, { ...ctx, month: new URL(req.url, 'http://x').searchParams.get('month') ?? undefined }),
-      }[match.name]();
-      return send(res, match.name === 'createDraw' || match.name === 'followUp' ? 201 : 200, result);
-    } catch (err) {
-      if (err instanceof ApiError) {
-        return send(res, err.status, { error: { code: err.code, message: err.message, ...err.extra } });
-      }
-      console.error(err);
-      return send(res, 500, { error: { code: 'server_error', message: 'Something went wrong.' } });
+    if (match.name === 'createUser') {
+      const tz = req.headers['x-timezone'] || 'UTC';
+      if (!isValidTimezone(tz)) throw new ApiError(400, 'invalid_input', 'X-Timezone is not a valid IANA time zone.');
+      return send(res, 201, app.createUser(await readJson(req), { tz }));
     }
-  });
+
+    if (match.name === 'billingWebhook') return send(res, 200, app.billingWebhook(await readJson(req), req.headers.authorization || ''));
+
+    const token = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    const user = app.userByToken(token);
+    if (!user) throw new ApiError(401, 'unauthorized', 'Missing or unknown token.');
+
+    if (match.name === 'stream') return stream(app, user, param, req, res);
+    if (match.name === 'getReading') return send(res, 200, app.getReading(user, param));
+
+    const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'followUp', 'answerPrompt', 'getNotifications',
+      'updateNotifications', 'addDevice', 'notificationOpened', 'devPlus'].includes(match.name)
+      ? { tz: req.headers['x-timezone'] || 'UTC' }
+      : context(req);
+    const body = req.method === 'GET' ? {} : await readJson(req);
+    const result = {
+      getMe: () => app.getMe(user, ctx),
+      updateMe: () => app.updateMe(user, body, ctx),
+      today: () => app.today(user, ctx),
+      checkin: () => app.checkin(user, body, ctx),
+      createDraw: () => app.createDraw(user, body, ctx),
+      pick: () => app.pick(user, param, body, ctx),
+      acceptDo: () => app.acceptDo(user, param),
+      followUp: () => app.followUp(user, param, body, ctx),
+      setMood: () => app.setMood(user, param, body),
+      progress: () => app.progress(user, ctx),
+      answerPrompt: () => app.answerPrompt(user, param, body),
+      getNotifications: () => app.getNotifications(user),
+      updateNotifications: () => app.updateNotifications(user, body),
+      addDevice: () => app.addDevice(user, body),
+      notificationOpened: () => app.notificationOpened(user, param),
+      plusInfo: () => app.plusInfo(user, ctx),
+      devPlus: () => app.devPlus(user, body),
+      trackEvent: () => app.trackEvent(user, body, ctx),
+      history: () => app.history(user, ctx),
+      recap: () => app.recap(user, { ...ctx, month: new URL(req.url, 'http://x').searchParams.get('month') ?? undefined }),
+    }[match.name]();
+    return send(res, match.name === 'createDraw' || match.name === 'followUp' ? 201 : 200, result);
+  } catch (err) {
+    if (err instanceof ApiError && !res.headersSent) {
+      return send(res, err.status, { error: { code: err.code, message: err.message, ...err.extra } });
+    }
+    console.error(err);
+    if (res.headersSent) return res.end();
+    return send(res, 500, { error: { code: 'server_error', message: 'Something went wrong.' } });
+  }
 }

@@ -89,3 +89,37 @@ test('the client files are served at / and nothing outside them', async () => {
     s.close();
   }
 });
+
+// Both used to reject unhandled, which stops the whole Node process (audit of 17 Nov 2026).
+test('a bad URL or an unknown reading stream gets an error, and the server stays up', async () => {
+  const { mkdtemp, writeFile } = await import('node:fs/promises');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const root = await mkdtemp(join(tmpdir(), 'tarot-client-'));
+  await writeFile(join(root, 'index.html'), '<h1>nine</h1>');
+  const rejections = [];
+  const onRejection = (err) => rejections.push(err);
+  process.on('unhandledRejection', onRejection);
+  const s = createHttpServer(createApp({ db: openDb(), claude: fakeClaude() }), { staticRoot: root });
+  await new Promise((r) => s.listen(0, r));
+  const at = `http://127.0.0.1:${s.address().port}`;
+  try {
+    const bad = await fetch(`${at}/%E0%A4%A`, { signal: AbortSignal.timeout(2000) });
+    assert.equal(bad.status, 400);
+    assert.equal((await bad.json()).error.code, 'invalid_input');
+
+    const { token } = await (await fetch(`${at}/api/users`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-timezone': TZ }, body: JSON.stringify({ name: 'Ana' }),
+    })).json();
+    const missing = await fetch(`${at}/api/readings/r_nope/stream`, { headers: { authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(2000) });
+    assert.equal(missing.status, 404);
+    assert.equal((await missing.json()).error.code, 'not_found');
+
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(rejections, []);
+    assert.equal((await fetch(`${at}/`)).status, 200); // still serving
+  } finally {
+    process.off('unhandledRejection', onRejection);
+    s.close();
+  }
+});
