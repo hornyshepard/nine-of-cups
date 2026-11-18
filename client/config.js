@@ -6,4 +6,9 @@
 window.NINE_CONFIG = {
   nativeApi: 'http://Dumitrus-MacBook-Pro.local:8880',
   nativeDemo: true,
+  // Required before the App Store (guidelines 1.5, 3.1.2, 5.1.1): public pages for the
+  // privacy policy and the terms, and an address people can write to. Empty hides the link.
+  privacyUrl: '',
+  termsUrl: '',
+  supportEmail: '',
 };

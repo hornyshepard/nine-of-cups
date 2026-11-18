@@ -314,6 +314,11 @@
   const track = (type, payload = {}) => api('POST', '/events', { type, payload }).catch(() => {});
   const answer = (prompt, ans, extra = {}) => api('POST', `/prompts/${prompt.id}`, { answer: ans, ...extra }).catch(() => {});
   const euro = (n) => `€${Number(n).toFixed(2)}`;
+  // Privacy, terms and contact, from config.js. A link without an address is left out.
+  const legalLinks = () => [
+    CFG.termsUrl && `<a href="${esc(CFG.termsUrl)}" target="_blank" rel="noopener" class="link sm">Terms</a>`,
+    CFG.privacyUrl && `<a href="${esc(CFG.privacyUrl)}" target="_blank" rel="noopener" class="link sm">Privacy</a>`,
+  ].filter(Boolean);
   const weekday = (iso) => new Date(iso).toLocaleDateString('en-GB', { weekday: 'long' });
   const longDate = (iso) => new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -361,7 +366,7 @@
       <p class="err" id="plusErr"></p>
       <button class="pill wide" id="plusGo"></button>
       <p class="fine" id="plusFine"></p>
-      <p class="fine"><button class="link sm" id="plusRestore">Restore</button> · <a href="#" class="link sm">Terms</a> · <a href="#" class="link sm">Privacy</a></p>
+      <p class="fine">${[`<button class="link sm" id="plusRestore">Restore</button>`, ...legalLinks()].join(' · ')}</p>
       <p class="free">Your daily reading stays free.</p>`, () => track('paywall_closed', { from }));
     const paint = () => {
       $('#plusGo').innerHTML = `${esc(cta(sel))} <span class="spark">✦</span>`;
@@ -428,9 +433,9 @@
   let pausedNoted = false;
 
   /* ---------- onboarding ---------- */
-  // Steps: three short intro screens, name, birth date, your cards, areas, style.
+  // Steps: three short intro screens, name, birth date, your cards, areas, style, and who reads the cards.
   const onb = { step: 0, name: '', birth: '', areas: [], tone: 'gentle', reversals: false, profile: null };
-  const ONB_STEPS = 8;
+  const ONB_STEPS = 9;
 
   // The frame (counter, ring, button) is built once; only the inside of the ring
   // changes, coming in from a blur, as in the ring onboarding reference.
@@ -486,11 +491,11 @@
     } else if (s === 3) {
       onbShell(`<p class="label">your name</p>
         <h1 class="h2">What should the cards <em>call you</em>?</h1>
-        <div class="glass field" style="width:100%"><input id="obName" maxlength="40" autocomplete="given-name" placeholder="Ana" value="${esc(onb.name)}" style="text-align:center" aria-label="Your first name or nickname"></div>`);
+        <div class="glass field" style="width:100%"><input id="obName" maxlength="40" autocomplete="given-name" placeholder="Ana" value="${esc(onb.name)}" style="text-align:center" aria-label="Your first name or nickname"></div>`, { skip: 'Skip' });
       $('#obName').focus();
     } else if (s === 4) {
       onbShell(`<p class="label">your birth date</p>
-        <h1 class="h2">When were you born, <em>${esc(onb.name)}</em>?</h1>
+        <h1 class="h2">${onb.name ? `When were you born, <em>${esc(onb.name)}</em>?` : 'When were you <em>born</em>?'}</h1>
         <p class="small">It gives you your own cards.</p>
         <div class="glass field" style="width:100%"><input id="obBirth" type="date" min="1900-01-01" value="${esc(onb.birth)}" aria-label="Date of birth"></div>`, { skip: 'Skip, no personal cards' });
     } else if (s === 5) {
@@ -524,20 +529,25 @@
           <button data-tone="direct" aria-pressed="${onb.tone === 'direct'}">Plainly</button>
         </div>
         <div class="switch" style="width:100%;text-align:left;padding:4px 2px"><div><p class="h3">Reversed cards</p><p class="small">A blocked or inner side.</p></div>
-          <button class="toggle" role="switch" id="obRev" aria-checked="${onb.reversals}" aria-label="Reversed cards"></button></div>`, { next: 'Open my deck' });
+          <button class="toggle" role="switch" id="obRev" aria-checked="${onb.reversals}" aria-label="Reversed cards"></button></div>`);
       $$('[data-tone]', views.onb).forEach((b) => b.addEventListener('click', () => {
         onb.tone = b.dataset.tone;
         $$('[data-tone]', views.onb).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.tone === onb.tone)));
       }));
       $('#obRev').addEventListener('click', (e) => { onb.reversals = !onb.reversals; e.currentTarget.setAttribute('aria-checked', String(onb.reversals)); });
+    } else if (s === 8) {
+      // App Store 5.1.2(i): say plainly that an AI from another company writes the readings, and ask first.
+      const links = legalLinks();
+      onbShell(`<p class="label">who reads your cards</p>
+        <h1 class="h2">Your readings are written by <em>an AI</em>.</h1>
+        <p class="small">We send your question, first name, sign and cards to Claude, an AI by Anthropic. Only to write your reading, never for ads.</p>
+        <p class="small">No: the card meanings alone. Change it in You.</p>
+        ${links.length ? `<p class="small">${links.join(' · ')}</p>` : ''}`, { next: 'I agree', skip: 'No, use the card meanings' });
     }
 
     const next = $('#onbNext');
     next.onclick = async () => {
-      if (s === 3) {
-        onb.name = $('#obName').value.trim();
-        if (!onb.name) return err('Write a name, even a nickname.');
-      }
+      if (s === 3) onb.name = $('#obName').value.trim(); // optional (App Store 5.1.1(x))
       if (s === 4) {
         onb.birth = $('#obBirth').value;
         if (!onb.birth) return err('Pick a date, or skip this step.');
@@ -547,30 +557,34 @@
           onb.profile = await api('PUT', '/me', { birth_date: onb.birth });
         } catch (e) { next.disabled = false; return err(errorCopy(e)); }
       }
-      if (s === 7) {
-        next.disabled = true;
-        try {
-          await ensureUser();
-          me = await api('PUT', '/me', { areas: onb.areas, tone: onb.tone, reversals: onb.reversals, onboarded: true });
-        } catch (e) { next.disabled = false; return err(errorCopy(e)); }
-        return openHome();
-      }
+      if (s === 8) return finish(true);
       onb.step++;
       onbStep();
     };
-    if (!$('#onbSkip').hidden) $('#onbSkip').onclick = async () => {
+    // The last step saves everything, with the yes or no to AI readings.
+    const finish = async (ai) => {
+      next.disabled = true;
+      try {
+        await ensureUser();
+        me = await api('PUT', '/me', { areas: onb.areas, tone: onb.tone, reversals: onb.reversals, onboarded: true, ai_consent: ai });
+      } catch (e) { next.disabled = false; return err(errorCopy(e)); }
+      return openHome();
+    };
+    if (s === 3) $('#onbSkip').onclick = () => { onb.name = ''; onb.step = 4; onbStep(); };
+    if (s === 4) $('#onbSkip').onclick = async () => {
       onb.birth = '';
       try { await ensureUser(); if (onb.profile) await api('PUT', '/me', { birth_date: null }); } catch (e) { return err(errorCopy(e)); }
       onb.profile = null;
       onb.step = 6;
       onbStep();
     };
+    if (s === 8) $('#onbSkip').onclick = () => finish(false);
     if (s === 3) $('#obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') next.click(); });
   }
 
   async function ensureUser() {
     if (token) {
-      if (onb.name) await api('PUT', '/me', { name: onb.name });
+      await api('PUT', '/me', { name: onb.name });
       return;
     }
     const r = await api('POST', '/users', { name: onb.name });
@@ -580,7 +594,7 @@
 
   function openOnboarding(step = 0) {
     onb.step = step;
-    if (me) Object.assign(onb, { name: me.name, birth: me.birth_date ?? '', areas: me.areas, tone: me.tone, reversals: me.reversals });
+    if (me) Object.assign(onb, { name: me.name ?? '', birth: me.birth_date ?? '', areas: me.areas, tone: me.tone, reversals: me.reversals });
     onbStep();
   }
 
@@ -611,7 +625,7 @@
     const inl = (inner, card) => `<span class="inl">${card ? `<span class="mini" data-suit="${CARD.get(card)?.suit ?? 'major'}">${glyph(card)}</span>` : ''}${inner}</span>`;
     const yearKey = me.year_card ? MAJOR_KEYS[Number(me.year_card.slice(6))].split(',')[0] : '';
     // The greeting is a sentence: facts bright (in chips), the words between them dim.
-    const parts = [`${greeting()}, <b>${esc(t.name)}</b>.`];
+    const parts = [t.name ? `${greeting()}, <b>${esc(t.name)}</b>.` : `${greeting()}.`];
     if (me.year_card) parts.push(`Your year is ${inl(esc(nameOf(me.year_card)), me.year_card)}, <b>${esc(yearKey)}</b>.`);
     // Two facts at most, so the screen can breathe; the streak lives in Deck, plans below.
     if (read) parts.push(`Today the cards said ${inl(esc(t.today_reading.fields.TITLE || 'your reading'))}.`);
@@ -946,6 +960,7 @@
         <button class="pill" id="doIt" ${r.do_accepted ? 'disabled' : ''}>${r.do_accepted ? 'In your wish jar ✓' : "I'll do it"}</button>
       </section>
       <p class="note" id="status" style="margin-top:14px"></p>
+      <button class="link sm" id="rReport" style="justify-self:center;margin-top:6px">Report this reading</button>
       ${mode === 'followup' ? '' : `
       <p class="label sec-title">ask more</p>
       <div class="stack" id="fuList"></div>
@@ -958,6 +973,7 @@
         <p class="small" id="fuLeft"></p>
       </section>`}`;
     $('#rHome').onclick = openHome;
+    $('#rReport').onclick = () => reportReading(r.id);
     if ($('#rFlow')) coverflow($('#rFlow'));
     $$('.strip > div', views.read).forEach((d) => { d.style.position = 'relative'; });
   }
@@ -1136,6 +1152,46 @@
     };
   }
 
+  // App Store 1.2: an AI reading can be reported. Reports land in the events table (reading_reported).
+  function reportReading(id) {
+    openSheet(`<button class="x" data-close aria-label="Close">✕</button>
+      <h2 class="h2">Something <em>wrong</em> here?</h2>
+      <p class="small">If this reading is hurtful, unsafe or makes no sense, tell us. We read every report.</p>
+      <button class="pill wide" id="repGo">Report it</button>
+      <button class="link" data-close style="justify-self:center">Cancel</button>`);
+    $('#repGo').onclick = async () => {
+      $('#repGo').disabled = true;
+      try {
+        await api('POST', '/events', { type: 'reading_reported', payload: { reading_id: id } });
+        closeSheet(true);
+        toast('Thank you. We will look at it.');
+      } catch (e) { $('#repGo').disabled = false; toast(esc(errorCopy(e))); }
+    };
+  }
+
+  // App Store 5.1.1(v): the account can be deleted from inside the app.
+  function deleteAccount() {
+    openSheet(`<button class="x" data-close aria-label="Close">✕</button>
+      <h2 class="h2">Delete your <em>account</em>?</h2>
+      <p class="small">Your readings, cards, wishes and settings are deleted for good. This can't be undone.</p>
+      ${isPlus() ? '<p class="small">Deleting the account does not stop Plus. To stop the payments, cancel it in your phone\'s Settings, then Subscriptions.</p>' : ''}
+      <p class="err" id="delErr"></p>
+      <button class="pill wide" id="delGo">Delete my account</button>
+      <button class="link" data-close style="justify-self:center">Keep it</button>`);
+    $('#delGo').onclick = async () => {
+      $('#delGo').disabled = true;
+      try { await api('DELETE', '/me'); } catch (e) { $('#delGo').disabled = false; $('#delErr').textContent = errorCopy(e); return; }
+      token = null;
+      store.del(TOKEN_KEY);
+      me = null;
+      Object.assign(onb, { step: 0, name: '', birth: '', areas: [], tone: 'gentle', reversals: false, profile: null });
+      Object.assign(draft, { question: '', topic: null, areas: null, note: '' });
+      closeSheet(true);
+      toast('Your account is deleted.');
+      openOnboarding(0);
+    };
+  }
+
   /* ---------- follow-up questions ---------- */
   const fuBlock = (f) => `<section class="glass panel stack fu" data-id="${esc(f.id)}">
       <p class="lede"><em>${esc(f.situation)}</em></p>
@@ -1279,7 +1335,7 @@
     views.me.innerHTML = `${header()}
       <div class="reveal stack" style="margin-top:22px">
         <p class="label">you</p>
-        <h1 class="h1"><em>${esc(me.name)}</em></h1>
+        <h1 class="h1"><em>${esc(me.name || 'You')}</em></h1>
         <section class="glass panel stack">${cards}</section>
         <p class="label sec-title">date of birth</p>
         <div class="glass field"><input id="mBirth" type="date" min="1900-01-01" aria-label="Date of birth" value="${esc(me.birth_date ?? '')}"></div>
@@ -1288,6 +1344,7 @@
         <p class="label sec-title">how the cards speak</p>
         <div class="glass seg" role="group" aria-label="Tone"><button data-tone="gentle" aria-pressed="${me.tone === 'gentle'}">Gently</button><button data-tone="direct" aria-pressed="${me.tone === 'direct'}">Plainly</button></div>
         <div class="switch" style="padding:10px 2px"><div><p class="h3">Reversed cards</p><p class="small">A blocked or inner side.</p></div><button class="toggle" role="switch" id="mRev" aria-checked="${me.reversals}" aria-label="Reversed cards"></button></div>
+        <div class="switch" style="padding:10px 2px"><div><p class="h3">Readings by AI</p><p class="small">Claude, an AI by Anthropic, writes your readings from your question, first name, sign and cards. Off: the card meanings alone.</p></div><button class="toggle" role="switch" id="mAi" aria-checked="${me.ai_consent !== false}" aria-label="Readings by AI"></button></div>
         <p class="label sec-title">plus</p>
         <section class="glass panel stack"><p class="h3">${isPlus() ? (me.trial ? 'Plus, free trial' : 'Plus') : 'Free'}</p>
           <p class="small">${isPlus() ? (me.trial ? `Your free trial ends on ${esc(longDate(me.renews_at ?? me.ends_at))}.` : me.renews_at ? `Renews on ${esc(longDate(me.renews_at))}.` : `Ends on ${esc(longDate(me.ends_at))}.`) : 'Your daily reading is free, always. Plus adds five-card spreads, longer plans and your whole history.'}</p>
@@ -1296,8 +1353,14 @@
         ${me.notifications.paused ? '<p class="small">We paused your reminders since you haven\'t opened them. Pick a time to turn them back on.</p>' : ''}
         <div class="glass seg" role="group" aria-label="Daily reminder">${[[null, 'Off'], ['08:00', 'Morning'], ['20:00', 'Evening']].map(([v, l]) => `<button data-daily="${v ?? ''}" aria-pressed="${(me.notifications.daily ?? null) === v && !(v && me.notifications.paused)}">${l}</button>`).join('')}</div>
         <p class="hint">One a day at most, never between ${esc(me.notifications.quiet[0])} and ${esc(me.notifications.quiet[1])}. Not sent once you've read.</p>
-        ${[['deep', 'Go deeper', 'Once a week, after you read: an invitation to go deeper.'], ['planner', 'Planner endings', 'When a week plan ends.'], ['monthly', 'Your month in cards', 'On the 1st of each month.']].map(([k, h, d]) => `<div class="switch" style="padding:10px 2px"><div><p class="h3">${h}</p><p class="small">${d}</p></div><button class="toggle" role="switch" data-n="${k}" aria-checked="${me.notifications[k]}" aria-label="${h}"></button></div>`).join('')}
+        ${[['deep', 'Go deeper', 'Once a week, after you read: an invitation to go deeper.'], ['planner', 'Planner endings', 'When a week plan ends.'], ['monthly', 'Your month in cards', 'On the 1st of each month.'], ['offers', 'Offers', 'Now and then, a lower price for Plus.']].map(([k, h, d]) => `<div class="switch" style="padding:10px 2px"><div><p class="h3">${h}</p><p class="small">${d}</p></div><button class="toggle" role="switch" data-n="${k}" aria-checked="${me.notifications[k]}" aria-label="${h}"></button></div>`).join('')}
         <button class="link" id="mIntro" style="justify-self:center">See the introduction again</button>
+        <p class="label sec-title">account</p>
+        ${(() => {
+          const links = [...legalLinks(), CFG.supportEmail && `<a href="mailto:${esc(CFG.supportEmail)}" class="link sm">Contact us</a>`].filter(Boolean);
+          return links.length ? `<p class="small center">${links.join(' · ')}</p>` : '';
+        })()}
+        <button class="link" id="mDelete" style="justify-self:center">Delete my account</button>
       </div>`;
     const save = async (patch) => {
       try { me = await api('PUT', '/me', patch); toast('Saved'); return true; } catch (e) { toast(esc(errorCopy(e))); return false; }
@@ -1319,6 +1382,12 @@
       save({ reversals: on });
     });
     $('#mIntro').onclick = () => openOnboarding(0);
+    $('#mDelete').onclick = deleteAccount;
+    $('#mAi').addEventListener('click', (e) => {
+      const on = e.currentTarget.getAttribute('aria-checked') !== 'true';
+      e.currentTarget.setAttribute('aria-checked', String(on));
+      save({ ai_consent: on });
+    });
     $('#mPlus').onclick = () => openPlus('me', openMe);
     const saveNotif = async (patch) => {
       try { me.notifications = await api('PUT', '/me/notifications', patch); toast('Saved'); } catch (e) { toast(esc(errorCopy(e))); }

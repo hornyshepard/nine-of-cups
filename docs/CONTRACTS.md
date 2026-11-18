@@ -331,4 +331,14 @@ RevenueCat's webhook. `Authorization` must carry `BILLING_WEBHOOK_SECRET` (witho
 - Models per route (`server/.env`): `MODEL_FREE`, `MODEL_PLUS`, `MODEL_DEEP` (five cards, planners of a month or longer), `MODEL_NEUTRAL`. All default to `claude-opus-5-5` until the blind test (`server/scripts/blind-test.js`, a dry run unless `--run`) decides.
 
 ### Events added
-`streak_paused`, `prompt_shown`, `prompt_answered`, `notif_sent`, `notif_opened`, `notif_disabled`, `paywall_viewed`, `paywall_closed`, `plus_card_tapped`, `review_requested` (the last four sent by the client with `POST /api/events`), `trial_started`, `plus_started`, `plus_cancelled`, `plus_expired`.
+`streak_paused`, `prompt_shown`, `prompt_answered`, `notif_sent`, `notif_opened`, `notif_disabled`, `paywall_viewed`, `paywall_closed`, `plus_card_tapped`, `review_requested`, `reading_reported` (the last five sent by the client with `POST /api/events`), `trial_started`, `plus_started`, `plus_cancelled`, `plus_expired`.
+
+## v4: App Store review fixes (18 Nov 2026)
+
+From the App Store review of 18 Nov 2026 (`docs/APP-STORE-REVIEW-2026-11-18.md`).
+
+- `DELETE /api/me`: deletes the account and every row stored for it (readings, their events, draws, titles, asks, devices, notifications, events). Returns `{ ok: true }`; the token stops working at once. A store subscription is not cancelled; the app says so before deleting.
+- `name` is optional in `POST /api/users` and `PUT /api/me`: 0 to 40 characters. An empty name stays out of the prompt.
+- `PUT /api/me` takes `ai_consent: true | false`; `GET /api/me` returns `ai_consent`. `false` means readings never reach Claude: they come from the card meanings (`status: "fallback"`). The first yes is stored in `users.ai_consent_at`.
+- `GET|PUT /api/me/notifications` has `offers` (default `false`). The personal offer goes out by push only when it is `true`.
+- `POST /api/events` also takes `reading_reported` with `{ reading_id }` ("Report this reading").

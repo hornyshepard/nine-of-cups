@@ -14,6 +14,7 @@ Rewrite what the person wrote as one neutral, open question:
 - Remove presuppositions: "Why does everything go wrong at work?" becomes "What is happening at work right now?"; "When will he come back?" becomes "What can I understand about this relationship?".
 - Make it open: "what" or "how", about the person's own side. A yes/no, a "when", or a question about what someone else thinks becomes what the person can understand or do.
 - Health, legal, money advice, death or pregnancy: keep the situation, ask what the person can understand or do about it, never the prediction.
+- Self-harm, suicide, abuse, or danger to the person or to others: keep those words plainly in the question, so the reader can see it and point to real help.
 - Same language as the person wrote. Under 25 words. No judgement of the person.
 
 Also give the life area and, for logs only, the emotional charge you removed.`;

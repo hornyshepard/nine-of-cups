@@ -27,6 +27,7 @@ const id = (prefix) => `${prefix}_${randomBytes(9).toString('base64url')}`;
 
 // The core of the API, without HTTP. `now` and `random` are injectable for tests.
 export function createApp({ db, claude, demo = false, now = () => Date.now(), random = Math.random }) {
+  const claudeClient = claude;
   const live = new EventEmitter();
   live.setMaxListeners(0);
 
@@ -135,9 +136,10 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   // ---------- users ----------
 
-  function createUser({ name }, { tz }) {
-    if (typeof name !== 'string' || !name.trim() || name.length > 40) {
-      throw new ApiError(400, 'invalid_input', 'name must be 1 to 40 characters.', { field: 'name' });
+  // The name is optional (App Store 5.1.1(x)): an empty name is allowed.
+  function createUser({ name = '' }, { tz }) {
+    if (typeof name !== 'string' || name.length > 40) {
+      throw new ApiError(400, 'invalid_input', 'name must be up to 40 characters.', { field: 'name' });
     }
     const user = { id: id('u'), token: randomBytes(24).toString('base64url') };
     // Reversals start off: many readers skip them, and onboarding asks.
@@ -167,6 +169,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       tone: user.tone ?? 'gentle',
       reversals: user.reversals !== 0,
       onboarded: !!user.onboarded_at,
+      ai_consent: !user.ai_declined,
     };
   }
 
@@ -177,8 +180,8 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   function updateMe(user, body, { tz }) {
     const set = {};
     if ('name' in body) {
-      if (typeof body.name !== 'string' || !body.name.trim() || body.name.length > 40) {
-        throw new ApiError(400, 'invalid_input', 'name must be 1 to 40 characters.', { field: 'name' });
+      if (typeof body.name !== 'string' || body.name.length > 40) {
+        throw new ApiError(400, 'invalid_input', 'name must be up to 40 characters.', { field: 'name' });
       }
       set.name = body.name.trim();
     }
@@ -207,6 +210,11 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       set.reversals = body.reversals ? 1 : 0;
     }
     if (body.onboarded === true && !user.onboarded_at) set.onboarded_at = now();
+    // The yes or no to AI readings (App Store 5.1.2(i)). No: readings come from the card meanings only.
+    if ('ai_consent' in body) {
+      if (typeof body.ai_consent !== 'boolean') throw new ApiError(400, 'invalid_input', 'ai_consent must be true or false.', { field: 'ai_consent' });
+      if (body.ai_consent) { set.ai_declined = 0; if (!user.ai_consent_at) set.ai_consent_at = now(); } else { set.ai_declined = 1; set.ai_consent_at = null; }
+    }
     for (const [k, v] of Object.entries(set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
     const fresh = userRow(user.id);
     return { ...profileOf(fresh, tz), ...planOut(fresh, now()), notifications: notifPrefs(fresh) };
@@ -419,13 +427,22 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   // ---------- 3. Reading ----------
 
   function storeEvent(readingId, event, data) {
+    if (deletedReadings.has(readingId)) return; // the account was deleted while this reading was being written
     const { n } = q('SELECT COUNT(*) AS n FROM reading_events WHERE reading_id = ?').get(readingId);
     const seq = n + 1;
     q('INSERT INTO reading_events (reading_id, seq, event, data) VALUES (?, ?, ?, ?)').run(readingId, seq, event, JSON.stringify(data));
     live.emit(readingId, { seq, event, data });
   }
 
+  // Someone who said no to AI readings never reaches Claude: the reading comes from the card meanings.
+  const NO_AI = {
+    complete: async () => { throw new Error('no AI: the person said no'); },
+    stream: async function* stream() { throw new Error('no AI: the person said no'); },
+  };
+
   function startGeneration(user, reading) {
+    const declined = !!q('SELECT ai_declined FROM users WHERE id = ?').get(user.id)?.ai_declined;
+    const claude = declined ? NO_AI : claudeClient;
     const done = (async () => {
       // The neutral frame: the reading only ever sees the calm, fact-only form of what they wrote.
       if (reading.situation && ['question', 'planner', 'followup'].includes(reading.mode)) {
@@ -433,7 +450,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
         q('UPDATE readings SET neutral = ? WHERE id = ?').run(JSON.stringify(reading.neutral), reading.id);
       }
       const result = await generateReading({ claude, reading, model: modelFor(user, reading), emit: (e, d) => storeEvent(reading.id, e, d) });
-      if (result.error) console.error('claude call failed, using the card meanings:', reading.id, result.error.message);
+      if (result.error && !declined) console.error('claude call failed, using the card meanings:', reading.id, result.error.message);
       const u = result.usage ?? {};
       q('UPDATE readings SET fields = ?, status = ?, model = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ? WHERE id = ?')
         .run(JSON.stringify(result.fields), result.status, result.model ?? null, u.input_tokens ?? null, u.output_tokens ?? null, u.cache_read_tokens ?? null, reading.id);
@@ -447,6 +464,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     generations.set(reading.id, done);
   }
   const generations = new Map();
+  const deletedReadings = new Set();
 
   // The deep reading (five cards, plans of a month or longer) has its own model;
   // otherwise Plus and free can read on different models (see claude.js).
@@ -692,7 +710,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     const [from, to] = (user.notif_quiet ?? '21:00-08:00').split('-');
     return {
       daily: user.notif_daily ?? null, deep: !!user.notif_deep, planner: !!user.notif_planner,
-      monthly: !!user.notif_monthly, quiet: [from, to], paused: !!user.notif_paused,
+      monthly: !!user.notif_monthly, offers: !!user.notif_offers, quiet: [from, to], paused: !!user.notif_paused,
     };
   }
 
@@ -707,7 +725,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       set.notif_daily = body.daily;
       if (body.daily) set.notif_paused = 0; // turning reminders on again lifts the automatic pause
     }
-    for (const k of ['deep', 'planner', 'monthly']) {
+    for (const k of ['deep', 'planner', 'monthly', 'offers']) {
       if (k in body) {
         if (typeof body[k] !== 'boolean') throw new ApiError(400, 'invalid_input', `${k} must be true or false.`, { field: k });
         set[`notif_${k}`] = body[k] ? 1 : 0;
@@ -794,7 +812,24 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     return planOut(userRow(user.id), now());
   }
 
-  const CLIENT_EVENTS = ['paywall_viewed', 'paywall_closed', 'plus_card_tapped', 'review_requested'];
+  // reading_reported: "Report this reading" (App Store 1.2); someone must look at these within a day.
+  const CLIENT_EVENTS = ['paywall_viewed', 'paywall_closed', 'plus_card_tapped', 'review_requested', 'reading_reported'];
+
+  // Deletes the account and everything stored for it (App Store 5.1.1(v)). The token stops working at once.
+  // A running store subscription is not cancelled here: that stays in the phone's Settings.
+  function deleteMe(user) {
+    const readingIds = q('SELECT id FROM readings WHERE user_id = ?').all(user.id).map((r) => r.id);
+    for (const rid of readingIds) {
+      if (generations.has(rid)) deletedReadings.add(rid);
+      generations.delete(rid);
+      q('DELETE FROM reading_events WHERE reading_id = ?').run(rid);
+    }
+    for (const table of ['readings', 'draws', 'titles', 'user_prompts', 'devices', 'notifications', 'events']) {
+      q(`DELETE FROM ${table} WHERE user_id = ?`).run(user.id);
+    }
+    q('DELETE FROM users WHERE id = ?').run(user.id);
+    return { ok: true };
+  }
 
   function trackEvent(user, { type, payload = {} }, { brand }) {
     if (!CLIENT_EVENTS.includes(type)) throw new ApiError(400, 'invalid_input', `type must be one of ${CLIENT_EVENTS.join(', ')}.`, { field: 'type' });
@@ -849,7 +884,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   const offerFor = (user, brand) => activeOffer(promptHistory(user, brand), now(), isPlus(user, now()));
 
   return {
-    createUser, userByToken, getMe, updateMe, today, checkin, createDraw, pick, subscribe, getReading,
+    createUser, userByToken, getMe, updateMe, deleteMe, today, checkin, createDraw, pick, subscribe, getReading,
     acceptDo, setMood, progress, followUp,
     answerPrompt, getNotifications, updateNotifications, addDevice, notificationOpened,
     plusInfo, billingWebhook, devPlus, trackEvent, history, recap, offerFor,

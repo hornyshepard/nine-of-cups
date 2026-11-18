@@ -105,8 +105,9 @@ export function dueNotification({ user, brand, nowMs, tz, readings, sent, offer 
 
   const reminderTime = at ?? '12:00';
 
-  // The personal offer, once, at the person's reminder time.
-  if (offer && !plus && !sentKind('offer').length && inWindow(clock.time, reminderTime)) {
+  // The personal offer, once, at the person's reminder time. A price offer is marketing,
+  // so it goes out only to people who said yes to offers in You (App Store 4.5.4).
+  if (offer && !plus && user.notif_offers && !sentKind('offer').length && inWindow(clock.time, reminderTime)) {
     const endsWeekday = WEEKDAYS[localClock(Date.parse(offer.ends_at), tz).weekday];
     return { kind: 'offer', body: copyFor(brand, 'offer', user.tone, { offer, endsWeekday }), data: { product: offer.product.id } };
   }

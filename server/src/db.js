@@ -128,6 +128,11 @@ const ADDED = [
   ['users', 'notif_monthly', 'INTEGER NOT NULL DEFAULT 1'],
   ['users', 'notif_quiet', "TEXT NOT NULL DEFAULT '21:00-08:00'"],
   ['users', 'notif_paused', 'INTEGER NOT NULL DEFAULT 0'],
+  // App Store review of 18 Nov 2026: price offers by push only after a yes (4.5.4),
+  // and when the person agreed that an AI writes the readings (5.1.2).
+  ['users', 'notif_offers', 'INTEGER NOT NULL DEFAULT 0'],
+  ['users', 'ai_consent_at', 'INTEGER'],
+  ['users', 'ai_declined', 'INTEGER NOT NULL DEFAULT 0'],
 ];
 
 export function openDb(path = ':memory:') {

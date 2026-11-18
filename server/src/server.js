@@ -11,6 +11,7 @@ const ROUTES = [
   ['POST', /^\/api\/users$/, 'createUser', { auth: false }],
   ['GET', /^\/api\/me$/, 'getMe'],
   ['PUT', /^\/api\/me$/, 'updateMe'],
+  ['DELETE', /^\/api\/me$/, 'deleteMe'],
   ['GET', /^\/api\/today$/, 'today'],
   ['POST', /^\/api\/checkins$/, 'checkin'],
   ['POST', /^\/api\/draws$/, 'createDraw'],
@@ -129,7 +130,7 @@ async function handle(app, req, res, { corsOrigin, staticRoot }) {
 
   res.setHeader('access-control-allow-origin', corsOrigin);
   res.setHeader('access-control-allow-headers', 'authorization, content-type, x-brand, x-timezone, x-demo, last-event-id');
-  res.setHeader('access-control-allow-methods', 'GET, POST, PUT, OPTIONS');
+  res.setHeader('access-control-allow-methods', 'GET, POST, PUT, DELETE, OPTIONS');
   if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
 
   try {
@@ -155,7 +156,7 @@ async function handle(app, req, res, { corsOrigin, staticRoot }) {
     if (match.name === 'stream') return stream(app, user, param, req, res);
     if (match.name === 'getReading') return send(res, 200, app.getReading(user, param));
 
-    const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'followUp', 'answerPrompt', 'getNotifications',
+    const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'deleteMe', 'followUp', 'answerPrompt', 'getNotifications',
       'updateNotifications', 'addDevice', 'notificationOpened', 'devPlus'].includes(match.name)
       ? { tz: req.headers['x-timezone'] || 'UTC' }
       : context(req);
@@ -163,6 +164,7 @@ async function handle(app, req, res, { corsOrigin, staticRoot }) {
     const result = {
       getMe: () => app.getMe(user, ctx),
       updateMe: () => app.updateMe(user, body, ctx),
+      deleteMe: () => app.deleteMe(user),
       today: () => app.today(user, ctx),
       checkin: () => app.checkin(user, body, ctx),
       createDraw: () => app.createDraw(user, body, ctx),

@@ -217,7 +217,9 @@ test('notification rules: trial end, the month, the offer once, win-back at 30 a
   assert.equal(month.body, 'November in cards is ready. December’s reading is waiting too.');
 
   const offer = { product: { id: 'plus_monthly_offer', price: 2.99 }, ends_at: '2026-11-16T10:00:00.000Z' };
-  const o = dueNotification({ ...base, user: awake, nowMs: at('2026-11-14T06:00:00Z'), offer });
+  // A price offer by push needs the yes to offers (App Store 4.5.4).
+  assert.notEqual(dueNotification({ ...base, user: awake, nowMs: at('2026-11-14T06:00:00Z'), offer })?.kind, 'offer');
+  const o = dueNotification({ ...base, user: { ...awake, notif_offers: 1 }, nowMs: at('2026-11-14T06:00:00Z'), offer });
   assert.equal(o.kind, 'offer');
   assert.equal(o.body, 'Just for you: your first month of Plus for €2.99. Until Monday.');
   assert.notEqual(dueNotification({ ...base, user: awake, nowMs: at('2026-11-14T06:00:00Z'), offer, sent: [{ kind: 'offer', day: '2026-11-10', sent_at: 0 }] })?.kind, 'offer');

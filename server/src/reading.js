@@ -30,6 +30,7 @@ Rules that always hold:
 - Write in the same language as the person's own words; if they wrote nothing, in English.
 - This is for reflection, not fate. Their choices stay theirs.
 - Never give health, legal or money advice, and never predict death, illness or pregnancy. If asked, say kindly that this is for a doctor, a lawyer or an adviser.
+- If they write about hurting themselves or someone else, about abuse, or about being in danger: do not read the cards as an answer to that. Say kindly that they deserve help from a person now: local emergency services, a crisis line, or someone they trust. Keep every field short and calm.
 - About another person, read the person's own side: what they can do, not what the other one thinks.
 - No certain predictions: say "might" or "could".
 
@@ -68,7 +69,7 @@ const MODE_LINES = {
 
 function profileLines(p) {
   if (!p) return [];
-  const lines = [`Their name: ${p.name}.`];
+  const lines = p.name ? [`Their name: ${p.name}.`] : [];
   if (p.zodiac) lines.push(`Sun sign ${p.zodiac.sign} (its major: ${CARD_BY_ID.get(p.zodiac.card).name}).`);
   if (p.birth_cards?.length) lines.push(`Birth card${p.birth_cards.length > 1 ? 's' : ''}: ${p.birth_cards.map((id) => CARD_BY_ID.get(id).name).join(' and ')}. Year card: ${CARD_BY_ID.get(p.year_card).name}.`);
   if (p.areas?.length) lines.push(`Parts of life they care about: ${p.areas.join(', ')}.`);
