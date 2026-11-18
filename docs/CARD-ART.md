@@ -37,6 +37,13 @@ Cobalt, the second big colour in the references, is left out on purpose, to keep
 - The thin inner border line stays.
 - Reversed cards turn the painting, as the icon turns now.
 
+## In the app (18 Nov 2026)
+
+- 24 cards have a painted face: the 22 majors, Ace of Cups and Nine of Cups. The other 54 keep their line art until their paintings are made.
+- The faces are `client/art/cards/<id>.webp`, 600 × 1008, about 20 KB each. `python3 client/art/build-cards.py` makes them from the generated PNGs. The chosen takes are listed at the top of the script.
+- `face()` in `client/app.js` uses the painting when the id is in `PAINTED`; the `.tcard.art` rules in `client/styles.css` add the fade, the light inner border and the ivory numeral and name.
+- Dumitru, 18 Nov 2026: take 1 of every major stays as it is. A take 2 is still prepared for 00, 01, 03, 04, 05, 07, 14, 15, 20 and 21 (`runs/take2.svrun` in the Hypit project), if we ever want it.
+
 ## The master prompt
 
 Every card prompt is: `STYLE` + the card's scene + `ground` + `accent` + `LAYOUT`. The exact text is in `card-art-prompts.json`, so the deck stays consistent. Do not name a living artist in the prompts.

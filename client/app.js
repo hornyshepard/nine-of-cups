@@ -212,13 +212,17 @@
     return c ? art(c.suit === 'major' ? MAJOR_ICON[c.number] : SUIT_ICON[c.suit]) : '';
   };
 
+  // Painted faces (docs/CARD-ART.md): all majors so far, plus two cups. The others keep their line art.
+  const PAINTED = new Set([...MAJORS.map((_, i) => `major_${String(i).padStart(2, '0')}`), 'cups_01', 'cups_09']);
+
   // `card` is a server Card ({id, reversed, ...}) or just an id.
   function face(card) {
     const id = typeof card === 'string' ? card : card.id;
     const c = CARD.get(id) || { name: card.name || id, number: card.number || 0, suit: card.suit || 'major' };
     const icon = c.suit === 'major' ? MAJOR_ICON[c.number] : SUIT_ICON[c.suit];
     const rev = typeof card === 'object' && card.reversed;
-    return `<div class="tcard${rev ? ' rev' : ''}" data-suit="${c.suit}" role="img" aria-label="${esc(c.name)}${rev ? ', reversed' : ''}"><div class="n">${numLabel(c)}</div><div class="a">${art(icon)}</div><div class="nm">${esc(c.name)}</div></div>`;
+    const pic = PAINTED.has(id) ? `<img class="pic" src="art/cards/${id}.webp" alt="" loading="lazy" decoding="async">` : '';
+    return `<div class="tcard${pic ? ' art' : ''}${rev ? ' rev' : ''}" data-suit="${c.suit}" role="img" aria-label="${esc(c.name)}${rev ? ', reversed' : ''}">${pic}<div class="n">${numLabel(c)}</div><div class="a">${pic ? '' : art(icon)}</div><div class="nm">${esc(c.name)}</div></div>`;
   }
   const back = () => '<div class="cback"><span>IX</span></div>';
   // A card that turns over when `.open` is added.

@@ -11,3 +11,6 @@ research/**/apk-extract/*.apk
 research/**/apk-extract/*.apkm
 *.apk
 *.apkm
+
+# Card art: the generated PNGs are large (~6 MB each); the app uses client/art/cards/*.webp
+client/art/*/*.png
