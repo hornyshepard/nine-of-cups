@@ -45,3 +45,8 @@ What the references teach, and where each lesson goes in the app.
   Cormorant Garamond 400 for big thin display and numbers; Hanken Grotesk 300 for text.
 - **Actions:** one white pill per screen, everything else quiet.
 - **Motion:** the canvas-ui values above. Reduced motion turns all of it off.
+- **Effects (18 Nov 2026, Dumitru: "toate"):** from Paper Shaders, in `client/fx.js`; the why is in `research/visual-effects/REPORT.md`.
+  - the background moved from ReactDrops to a Paper mesh gradient, in the same colours (738 KB → 80 KB);
+  - card back: a ring of smoke, like a cup seen from above, drawn once;
+  - rays behind the cards as they turn; a glowing edge while the reading waits; fluted glass that clears on the first painted card; a whole-screen moment for a new rank.
+  - Rule: the background plus at most two short-lived effects at once; each moment closes when it ends.

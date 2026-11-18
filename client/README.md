@@ -31,14 +31,14 @@ Start the server (`../server/README.md`). It serves this folder at `http://local
 - **Draw**:
   - up to 5 cards: a fan of face-down cards, picked one by one into labelled places;
   - the planner (up to 21 cards): cut one of three piles, then the cards are dealt.
-- **Reading**: the title, the question as the cards read it, then every card on its own in its position. Planner readings add a recommendation per area and a day, week or month timeline. Then the cards together, and one step with "I'll do it". It streams from `/readings/{id}/stream` and renders from `done.reading` at the end.
+- **Reading**: the title and the question as the cards read it, then one card at a time, large: each lies face down until it scrolls into view, then rises, turns over, and its text comes up under it. On a reading just drawn, a card stays soft until its own text starts. After the cards comes the summary: in short, together, what to do, and one step with "I'll do it". Planner readings keep a small row of all their cards at the top, show the theme and area cards large with a recommendation per area, and the day, week or month timeline compact. It streams from `/readings/{id}/stream` and renders from `done.reading` at the end.
 - **Deck**: rank, cards seen per suit, streak, wishes, all 78 cards.
 - **You**: your personal cards and settings (birth date, areas, tone, reversed cards).
 
 ## Look
 
 - Grain + glass:
-  - the background is ReactDrops' Fluid Glass Gradient, tuned soft (plum, pink and lilac on pearl);
+  - the background is a slow Paper Shaders mesh gradient, low and dark (plum with a wine light);
   - a light SVG grain sits on top;
   - every surface is frosted glass.
 - Type is serif only: Cormorant Garamond for display, Newsreader for text.
@@ -46,7 +46,14 @@ Start the server (`../server/README.md`). It serves this folder at `http://local
   - views rise and unblur;
   - cards fan out, flip and are dealt;
   - the gradient drifts.
-- With reduced motion, the WebGL gradient is not mounted (a still CSS gradient shows instead) and all animations are cut to an instant.
-- `vendor/` holds a prebuilt ReactDrops bundle (React + gsap + the components). Licence: ReactDrops Component License, see `vendor/LICENSE-ReactDrops.txt`.
+- Effects (`fx.js`, see `../research/visual-effects/REPORT.md`; try them one by one in `lab.html`):
+  - the card back is a ring of smoke, drawn once at start and then kept as a picture;
+  - pink rays behind the table while the cards turn over;
+  - on a reading just drawn, the first card glows at its edge until the text starts, and a painted face sits under fluted glass that clears as the title, the gist and the card's text come in;
+  - a new rank gets the whole screen for a moment (tap to go on).
+  - Each effect is one WebGL canvas, and phones allow few, so only the background stays; every moment closes when it ends.
+- With reduced motion, only the still card back stays: no moving background (a still CSS gradient shows instead), no moments, and all animations are cut to an instant. Without WebGL the CSS look stays.
+- `vendor/paper-shaders.js` is Paper Shaders 0.0.82 with only the shaders we use (Apache-2.0, `vendor/LICENSE-PaperShaders.txt`, `vendor/NOTICE-PaperShaders.txt`). Rebuild it from `@paper-design/shaders` with esbuild (`--format=iife --global-name=PaperShaders`) if a shader is added.
+- `vendor/reactdrops.js` is no longer loaded by the app; `lab.html` still uses it to compare the old background and the glass orb. Licence: ReactDrops Component License, see `vendor/LICENSE-ReactDrops.txt`.
 
 Card art is drawn in `app.js` from the card id. The server's `image` path is not used yet.

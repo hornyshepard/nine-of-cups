@@ -38,19 +38,13 @@
   };
   let token = store.get(TOKEN_KEY);
 
-  /* ---------- the living background (ReactDrops Fluid Glass Gradient) ---------- */
-  // Reduced motion, or no WebGL: the still CSS gradient underneath stays.
-  if (!reduced && window.RD) {
-    try {
-      window.RD.mount($('#bg'), 'FluidGlassGradient', {
-        // Low and dark: velvet with a slow wine and indigo light in it, so the cards carry the light.
-        shape: 'background', baseColor: '#160A1C', colorA: '#050207', colorB: '#6A0F44', colorC: '#3A1238', seed: 118,
-        // Soft and grainy, like a blurred photo: little relief or refraction, slow drift.
-        speed: 0.35, distortion: 0.9, relief: 0.35, refraction: 0.12, reflection: 0.15, dispersion: 0.15,
-        softness: 0.95, clusterIntensity: 1.6, grain: 0.09, animatedGrain: true, grainMode: 'fine',
-      });
-    } catch { /* the still gradient stays */ }
-  }
+  /* ---------- effects (fx.js, Paper Shaders) ---------- */
+  // Each call is a no-op without WebGL; reduced motion keeps only the still card back.
+  const FX = window.NineFX ?? { background() {}, cardBack() {}, rays: () => () => {}, ring: () => () => {}, veil: () => ({ progress() {}, clear() {}, drop() {} }), rank: () => false };
+  // The living background: low and dark, a slow wine light in plum. Otherwise the still CSS gradient stays.
+  FX.background($('#bg'));
+  // The card back, drawn once as a picture of smoke.
+  FX.cardBack();
 
   /* ---------- API ---------- */
   class ApiErr extends Error {
@@ -266,7 +260,7 @@
   }
   function celebrate(unlocks = []) {
     for (const u of unlocks) {
-      if (u.type === 'rank_up') toast(`A new rank: <em>${esc(u.rank)} of Cups</em>`);
+      if (u.type === 'rank_up') { if (!FX.rank(u.rank, $('#app'))) toast(`A new rank: <em>${esc(u.rank)} of Cups</em>`); }
       else if (u.type === 'streak_updated' && u.streak > 1) toast(`${u.streak} days in a row`);
       else if (u.type === 'streak_paused') toast(`Your weekly pause kept your ${u.streak}-day streak.`);
       else if (u.type === 'streak_broken') toast('A new streak starts today.');
@@ -875,7 +869,10 @@
     const flips = $$('#dTable .flip');
     res.cards.forEach((c, i) => { if (flips[i]) $('.inner', flips[i]).lastElementChild.outerHTML = face(c); });
     await sleep(500);
+    // Pink light behind the table while the cards turn, then it fades and closes.
+    const stopRays = FX.rays($('#dTable'));
     for (const f of flips) { f.classList.add('open'); await sleep(flips.length > 6 ? 110 : 380); }
+    stopRays(); // fades over 1.3 s and closes before the reading's own effects start
     const fresh = res.cards.filter((c) => c.first_time).length;
     $('#dHint').textContent = fresh ? `${fresh} new card${fresh > 1 ? 's' : ''} for your deck` : 'reading your cards…';
     celebrate(res.unlocks);
@@ -891,42 +888,50 @@
   // In an area section the area is already the heading: "love: your move" → "Your move".
   const posLabel = (c) => (c.area ? c.position.replace(new RegExp(`^${c.area}:\\s*`), '') : c.position);
   const cardText = (c, i) => `<div class="cardtext glow" data-suit="${c.suit}" data-i="${i}"><div class="cardwrap">${face(c)}</div><div class="body"><p class="label">${esc(posLabel(c))}</p><p class="who">${esc(c.name)}${c.reversed ? ', reversed' : ''}</p><p class="txt" data-f="CARD_${i + 1}"></p></div></div>`;
+  // One card at a time: the card large, face down until it scrolls into view, then it turns over
+  // and its text rises under it. `of` is "2 of 3" when the reading has more than one card.
+  const chapter = (c, i, of, isNew) => `<article class="chapter" data-suit="${c.suit}" data-i="${i}">
+      <div class="ch-card">${flipCard(c)}${isNew ? '<span class="new">new</span>' : ''}</div>
+      <div class="ch-text glass panel"><p class="label">${esc(posLabel(c))}${of ? ` · ${of}` : ''}</p><p class="who">${esc(c.name)}${c.reversed ? ', reversed' : ''}</p><p class="txt" data-f="CARD_${i + 1}"></p></div>
+    </article>`;
 
   function readingShell(r, fresh = false) {
     const cards = r.cards;
     const mode = r.mode;
     const kicker = mode === 'planner' ? `plan ahead · ${PERIOD_NAME[r.period].toLowerCase()}` : mode === 'open' ? 'just draw' : mode === 'question' ? 'your question' : 'your reading';
     let sections;
+    const big = (c, i, of) => chapter(c, i, of, fresh && c.first_time);
     if (mode === 'planner') {
       const idx = (pred) => cards.map((c, i) => [c, i]).filter(([c]) => pred(c));
       const theme = idx((c) => c.role === 'theme');
       const segs = idx((c) => c.role === 'segment');
       sections = `
-        <section class="stack">${theme.map(([c, i]) => cardText(c, i)).join('')}</section>
+        <section class="chapters">${theme.map(([c, i]) => big(c, i)).join('')}</section>
         ${r.areas.map((a) => `
           <p class="label sec-title">${esc(AREA_NAME[a])}</p>
           <section class="stack">
-            ${idx((c) => c.area === a).map(([c, i]) => cardText(c, i)).join('')}
+            <div class="chapters">${idx((c) => c.area === a).map(([c, i]) => big(c, i)).join('')}</div>
             <div class="area-rec glass" data-block="AREA_${a.toUpperCase()}"><p class="label">for ${esc(AREA_NAME[a].toLowerCase())}</p><p class="txt" data-f="AREA_${a.toUpperCase()}"></p></div>
           </section>`).join('')}
         ${segs.length ? `<p class="label sec-title">${r.period === 'week' ? 'day by day' : r.period === 'month' ? 'week by week' : 'month by month'}</p>
           <section class="timeline">${segs.map(([c, i]) => cardText(c, i)).join('')}</section>` : ''}`;
     } else {
-      sections = `<section class="stack">${cards.map(cardText).join('')}</section>`;
+      sections = `<section class="chapters">${cards.map((c, i) => big(c, i, cards.length > 1 ? `${i + 1} of ${cards.length}` : '')).join('')}</section>`;
     }
+    // The summary comes after the cards: first each card, then what they say together.
+    const summary = `
+      <p class="label sec-title" data-block="GIST">in short</p>
+      <section class="glass panel gist" data-block="GIST"><p class="gist-text" data-f="GIST"></p></section>`;
     views.read.innerHTML = `${header('<button class="link" id="rHome">Today</button>')}
       <div style="margin-top:20px" class="stack">
         <p class="label">${esc(kicker)} · ${esc(shortDate(r.date))}</p>
         ${r.situation && (mode === 'question' || mode === 'planner') ? `<p class="lede"><em>${esc(r.situation)}</em></p>` : ''}
         ${DEBUG ? '<p class="small" id="neutralDebug"></p>' : ''}
       </div>
-      <div class="flow" id="rFlow">${cards.map((c, i) => `<div data-i="${i}">${face(c)}${fresh && c.first_time ? '<span class="new">new</span>' : ''}</div>`).join('')}</div>
-      <div class="stack">
-        <h1 class="h1 title-in" data-f="TITLE">Reading the cards…</h1>
-        <section class="glass panel gist unveil" data-block="GIST"><p class="label">in short</p><p class="gist-text" data-f="GIST"></p></section>
-      </div>
-      <div style="height:14px"></div>
+      ${mode === 'planner' ? `<div class="flow" id="rFlow">${cards.map((c, i) => `<div data-i="${i}">${face(c)}</div>`).join('')}</div>` : ''}
+      <h1 class="h1 title-in" data-f="TITLE" style="margin-top:14px">Reading the cards…</h1>
       ${sections}
+      ${summary}
       <p class="label sec-title">together</p>
       <section class="glass panel"><p class="txt" data-f="READING"></p></section>
       <p class="label sec-title" data-block="PLAN IF_THEN AVOID">what to do</p>
@@ -953,8 +958,21 @@
         <p class="small" id="fuLeft"></p>
       </section>`}`;
     $('#rHome').onclick = openHome;
-    coverflow($('#rFlow'));
+    if ($('#rFlow')) coverflow($('#rFlow'));
     $$('.strip > div', views.read).forEach((d) => { d.style.position = 'relative'; });
+  }
+
+  // Turns each big card over as it scrolls into view. Called once the reading is on screen,
+  // so the first card turns where it can be seen, not while the draw is still playing.
+  let chapterIO = null;
+  function revealChapters() {
+    chapterIO?.disconnect();
+    const items = $$('.chapter:not(.in)', views.read);
+    if (reduced || !('IntersectionObserver' in window)) { items.forEach((el) => el.classList.add('in')); return; }
+    chapterIO = new IntersectionObserver((entries) => {
+      for (const e of entries) if (e.isIntersecting) { e.target.classList.add('in'); chapterIO.unobserve(e.target); }
+    }, { root: views.read, threshold: 0.3 });
+    items.forEach((el) => chapterIO.observe(el));
   }
 
   // Fills [data-f] elements in `root`; the main reading skips follow-up blocks.
@@ -985,7 +1003,7 @@
     flow.addEventListener('scroll', () => requestAnimationFrame(update), { passive: true });
     items.forEach((el) => el.addEventListener('click', () => {
       flow.scrollTo({ left: el.offsetLeft + el.offsetWidth / 2 - flow.clientWidth / 2, behavior: reduced ? 'auto' : 'smooth' });
-      const target = $(`.cardtext[data-i="${el.dataset.i}"]`, views.read);
+      const target = $(`.chapter[data-i="${el.dataset.i}"], .cardtext[data-i="${el.dataset.i}"]`, views.read);
       if (target) setTimeout(() => target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'center' }), 250);
     }));
     requestAnimationFrame(update);
@@ -1016,6 +1034,9 @@
     readCtl = ctl;
     let shown = false;
     let built = null;
+    // Effects on a reading just drawn (set up in wire): they start when the screen shows, if the text is still coming.
+    let startFx = () => {};
+    const onShown = () => { revealChapters(); startFx(); };
     const ready = api('GET', `/readings/${id}`).then((r) => {
       if (ctl.signal.aborted) return;
       built = r;
@@ -1032,6 +1053,41 @@
     const wire = (r) => {
       let fields = {};
       let live = null;
+      // A reading just drawn: every card waits soft and blurred until its own text comes. The first one glows
+      // at its edge until anything comes; the one being read sits under fluted glass that clears with its text.
+      const CARD_CHARS = 180; // about how long one card's text runs
+      const faceOf = (i) => $(`.chapter[data-i="${i}"] .tcard`, views.read);
+      const NO_VEIL = { progress() {}, clear() {}, drop() {} };
+      const fx = { stopRing: () => {}, veil: NO_VEIL, veilIdx: -1, over: !fresh, on: false };
+      if (fresh) $$('.chapter', views.read).forEach((el) => el.classList.add('veiled'));
+      const unveil = (i) => $(`.chapter[data-i="${i}"]`, views.read)?.classList.remove('veiled');
+      // The card being read now: its blur gives way to glass that clears as its text grows.
+      const reading = (label) => {
+        const m = /^CARD_([0-9]+)$/.exec(label ?? '');
+        if (!m) return;
+        const i = Number(m[1]) - 1;
+        if (fx.on && !fx.over && i !== fx.veilIdx) {
+          fx.veil.clear();
+          const f = faceOf(i);
+          fx.veil = FX.veil(f, f?.querySelector('.pic')?.getAttribute('src'));
+          fx.veilIdx = i;
+        }
+        unveil(i);
+        if (i === fx.veilIdx) fx.veil.progress((fields[label]?.length ?? 0) / CARD_CHARS);
+      };
+      startFx = () => {
+        if (fx.over || fx.on || ctl.signal.aborted) return;
+        fx.on = true;
+        if (!Object.keys(fields).length) fx.stopRing = FX.ring(faceOf(0));
+        if (live) reading(live);
+      };
+      const fxEnd = (keepVeil) => {
+        fx.over = true;
+        fx.stopRing();
+        if (keepVeil) fx.veil.clear(); else fx.veil.drop();
+        $$('.chapter.veiled', views.read).forEach((el) => el.classList.remove('veiled'));
+      };
+      ctl.signal.addEventListener('abort', () => fxEnd(false), { once: true });
       $('#doIt').onclick = async () => {
         const b = $('#doIt');
         b.disabled = true;
@@ -1052,21 +1108,31 @@
         } else if (event === 'done') {
           fields = { ...data.reading.fields };
           paint(fields, null, data.status);
+          fxEnd(true);
           if (DEBUG && data.reading.neutral_debug && $('#neutralDebug')) $('#neutralDebug').textContent = `The cards saw: ${data.reading.neutral_debug}`;
           return;
         }
-        else if (event === 'error') { $('#status').textContent = 'The reading broke off. Open it again in a moment.'; return; }
+        else if (event === 'error') { fxEnd(true); $('#status').textContent = 'The reading broke off. Open it again in a moment.'; return; }
+        if (event === 'delta' || event === 'field_end') {
+          fx.stopRing();
+          reading(data.label);
+          if (event === 'field_end' && data.label === `CARD_${fx.veilIdx + 1}`) fx.veil.clear();
+        }
         paint(fields, live);
       }, ctl.signal).catch((e) => {
+        fxEnd(true);
         if (ctl.signal.aborted) return;
         if (e.code === 'not_found') { toast('That reading is gone.'); openHome(); return; }
         $('#status').textContent = errorCopy(e);
       });
       if (r.mode !== 'followup') wireFollowups(r, ctl);
-      if (shown) show('read');
+      if (shown) { show('read'); onShown(); }
     };
     return {
-      show: () => { shown = true; if (built) show('read'); else ready.then(() => { if (!ctl.signal.aborted) show('read'); }); },
+      show: () => {
+        shown = true;
+        if (built) { show('read'); onShown(); } else ready.then(() => { if (!ctl.signal.aborted) { show('read'); onShown(); } });
+      },
     };
   }
 

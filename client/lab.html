@@ -1,0 +1,453 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0C0610">
+<title>Nine of Cups: laborator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;0,600;1,400;1,500&family=Hanken+Grotesk:wght@200;300;400&display=swap">
+<link rel="stylesheet" href="vendor/reactdrops.css">
+<link rel="stylesheet" href="styles.css">
+<!--
+  Proof page for research/visual-effects/REPORT.md. Not part of the app: nothing in app.js loads it.
+  Paper Shaders (Apache-2.0, vendor/LICENSE-PaperShaders.txt) and ReactDrops (vendor/LICENSE-ReactDrops.txt).
+-->
+<style>
+  html, body { height: auto; }
+  body.lab { background: #050207; padding: 28px 16px 96px; }
+  .wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 56px; }
+  header h1 { font: italic 400 40px/1.05 var(--display); margin: 0 0 10px; }
+  header p, .lab .note { color: var(--dim); max-width: 62ch; font: 300 15px/1.55 var(--font); text-align: left; }
+  header p + p { margin-top: 8px; }
+  .meter { position: fixed; right: 12px; bottom: 12px; z-index: 9; padding: 8px 14px; border-radius: 999px; font: 400 12px/1 var(--font); color: var(--dim);
+    background: rgba(12, 6, 16, .8); border: 1px solid var(--hair); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); }
+  .meter b { color: var(--text); font-weight: 400; }
+  section > h2 { font: 400 30px/1.1 var(--display); margin: 0 0 6px; }
+  section > h2 small { font: 400 12px/1 var(--font); letter-spacing: .14em; text-transform: uppercase; color: var(--faint); margin-right: 10px; vertical-align: middle; }
+  section > .note { margin-bottom: 18px; }
+  .x-row { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .stage { position: relative; overflow: hidden; isolation: isolate; border-radius: 28px; background: var(--bg); border: 1px solid var(--hair); min-height: 420px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 18px; padding: 28px 20px; }
+  .stage .layer { position: absolute; inset: 0; z-index: -1; }
+  .cap { text-align: center; display: grid; gap: 4px; }
+  .cap b { font: 400 18px/1.2 var(--display); color: var(--text); }
+  .cap span { font: 300 13px/1.4 var(--font); color: var(--dim); }
+  .btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; }
+  .btn { padding: 10px 18px; border-radius: 999px; font: 400 13px/1 var(--font); background: var(--glass); border: 1px solid var(--hair); }
+  .btn.main { background: var(--pearl); color: var(--ink); border-color: transparent; }
+  .btn:disabled { opacity: .4; cursor: default; }
+
+  /* 3.6 backgrounds: the same sample screen over each */
+  .bgstage { aspect-ratio: 9 / 16; min-height: 0; max-height: 560px; width: 100%; justify-self: center; justify-content: flex-end; align-items: stretch; padding: 22px; }
+  .bgstage .x-tag { position: absolute; top: 16px; left: 16px; right: 16px; display: flex; justify-content: space-between; gap: 8px; font: 400 11px/1.3 var(--font); letter-spacing: .08em; text-transform: uppercase; color: var(--dim); }
+  .bgstage .x-tag em { font-style: normal; color: var(--text); }
+  .bgstage .greet { font: 400 26px/1.2 var(--display); color: var(--dim); margin-bottom: auto; margin-top: 56px; }
+  .bgstage .greet b { color: var(--text); font-weight: 400; }
+  .bgstage .x-panel { border-radius: 22px; padding: 16px; background: var(--glass); border: 1px solid var(--hair); box-shadow: var(--glass-shadow); backdrop-filter: var(--blur); -webkit-backdrop-filter: var(--blur); display: grid; gap: 6px; }
+  .bgstage .x-panel .big { font: 300 40px/1 var(--display); }
+  .bgstage .x-panel span { font-size: 13px; color: var(--dim); }
+  .bgstage .x-pill { margin-top: 12px; text-align: center; padding: 14px; border-radius: 999px; background: var(--pearl); color: var(--ink); font: italic 400 19px/1 var(--display); }
+
+  /* 3.1 the reveal */
+  .rays { position: absolute; left: 50%; top: 44%; width: 520px; height: 520px; transform: translate(-50%, -50%); z-index: -1; opacity: 0; transition: opacity .5s var(--ease); pointer-events: none;
+    -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent); mask-image: radial-gradient(closest-side, #000 35%, transparent); }
+  .rays.on { opacity: 1; }
+  .rays.off { transition-duration: 1.3s; }
+  .big .flip, .big .flip .inner { width: 150px; aspect-ratio: 5 / 8.4; }
+  .big .tcard, .big .cback { --w: 150px; }
+
+  /* 3.2 the veil */
+  .veilcard { position: relative; width: 180px; aspect-ratio: 5 / 8.4; border-radius: 18px; overflow: hidden; border: 1px solid rgba(255, 255, 255, .28);
+    box-shadow: 0 0 70px -18px rgba(224, 90, 155, .55), 0 12px 26px -12px #000; background: #1A0A22; }
+  .veilcard .veil { position: absolute; inset: 0; }
+  .veilcard .plain { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  .readout { font: 400 12px/1.4 var(--font); color: var(--faint); min-height: 1.4em; }
+
+  /* 3.3 waiting */
+  .halo { position: relative; width: 150px; aspect-ratio: 5 / 8.4; }
+  .halo .x-ring { position: absolute; inset: -34px; z-index: 0; opacity: 0; transition: opacity .6s var(--ease); }
+  .halo .x-ring.on { opacity: 1; }
+  .halo .cback { position: relative; z-index: 1; --w: 150px; }
+  .orbbox { width: 120px; height: 120px; display: grid; place-items: center; opacity: 0; transition: opacity .6s var(--ease); }
+  .orbbox.on { opacity: 1; }
+  .stream { min-height: 3.2em; max-width: 30ch; text-align: center; font: 400 17px/1.5 var(--display); color: var(--text); opacity: 0; transform: translateY(6px); transition: opacity .6s var(--ease), transform .6s var(--ease); }
+  .stream.on { opacity: 1; transform: none; }
+
+  /* 3.4 card backs */
+  .fans { display: grid; gap: 14px; }
+  .fanrow { display: grid; grid-template-columns: 160px 1fr; gap: 16px; align-items: center; padding: 18px 20px; border-radius: 24px; background: var(--bg); border: 1px solid var(--hair); }
+  .fanrow .cap { text-align: left; }
+  .minifan { position: relative; height: 150px; }
+  .minifan .cback { --w: 70px; position: absolute; left: 50%; bottom: 0; transform-origin: 50% 190%; transform: translateX(-50%) rotate(var(--r)); background-size: cover; background-position: center; }
+  @media (max-width: 560px) { .fanrow { grid-template-columns: 1fr; } .fanrow .cap { text-align: center; } }
+
+  /* 3.5 a new rank */
+  .rank { min-height: 460px; }
+  .rank .blobs { position: absolute; inset: 0; z-index: -1; opacity: 0; filter: blur(10px); transition: opacity .9s var(--ease); }
+  .rank .blobs.on { opacity: 1; }
+  .rank .title { text-align: center; opacity: 0; transform: translateY(14px); filter: blur(6px); transition: opacity .9s var(--ease), transform .9s var(--ease), filter .9s var(--ease); }
+  .rank .title.on { opacity: 1; transform: none; filter: none; }
+  .rank .title small { display: block; font: 400 11px/1 var(--font); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-bottom: 12px; }
+  .rank .title b { display: block; font: italic 400 46px/1 var(--display); font-weight: 400; }
+  .rank .title span { display: block; margin-top: 10px; color: var(--dim); font-size: 14px; }
+
+  footer { color: var(--faint); font-size: 13px; }
+  footer p + p { margin-top: 6px; }
+</style>
+</head>
+<body class="lab">
+<div class="meter" id="meter" aria-live="off">WebGL acum: <b id="ctx">0</b></div>
+<div class="wrap">
+
+<header>
+  <h1>Laborator de efecte</h1>
+  <p>Pagină de probă pentru <code>research/visual-effects/REPORT.md</code>. Nu face parte din aplicație: <code>app.js</code> nu o încarcă. Fiecare efect e în paleta noastră și pe cărțile noastre, ca să alegi ce intră în aplicație.</p>
+  <p>Jos în dreapta vezi câte efecte WebGL rulează în pagină. Pe telefon, ținta e cel mult două deodată.</p>
+  <p class="note" id="rm" hidden>Ai „mișcare redusă” activă. În aplicație, efectele de aici nu ar porni deloc. Aici pornesc doar când apeși.</p>
+</header>
+
+<section id="s-bg">
+  <h2><small>3.6</small>Fundalul</h2>
+  <p class="note">Același ecran peste trei fundaluri. Primul e cel de acum. Celelalte două sunt din Paper Shaders, cu aceleași culori. Diferența principală e greutatea: 738 KB (React și 13 componente) față de 80 KB (7 shadere).</p>
+  <div class="x-row">
+    <div class="stage bgstage" data-bg="rd"><div class="layer"></div>
+      <div class="x-tag"><span>Acum · ReactDrops</span><em>738 KB</em></div>
+      <p class="greet">Good morning, <b>Dumitru</b>. Your year is <b>Death</b>.</p>
+      <div class="x-panel"><span>day streak</span><div class="big">7</div></div><div class="x-pill">Begin ✦</div>
+    </div>
+    <div class="stage bgstage" data-bg="mesh"><div class="layer"></div>
+      <div class="x-tag"><span>Paper · MeshGradient</span><em>80 KB</em></div>
+      <p class="greet">Good morning, <b>Dumitru</b>. Your year is <b>Death</b>.</p>
+      <div class="x-panel"><span>day streak</span><div class="big">7</div></div><div class="x-pill">Begin ✦</div>
+    </div>
+    <div class="stage bgstage" data-bg="grain"><div class="layer"></div>
+      <div class="x-tag"><span>Paper · GrainGradient</span><em>80 KB</em></div>
+      <p class="greet">Good morning, <b>Dumitru</b>. Your year is <b>Death</b>.</p>
+      <div class="x-panel"><span>day streak</span><div class="big">7</div></div><div class="x-pill">Begin ✦</div>
+    </div>
+  </div>
+</section>
+
+<section id="s-reveal">
+  <h2><small>3.1</small>Clipa în care se întoarce cartea</h2>
+  <p class="note">Raze roz (<code>GodRays</code>) apar în spatele cărții cât se întoarce, apoi se sting. Efectul se închide după aceea, deci nu rămâne niciun context WebGL deschis.</p>
+  <div class="x-row">
+    <div class="stage big">
+      <div class="rays" id="rays"></div>
+      <div class="flip" id="rflip"><div class="inner">
+        <div class="cback"><span>IX</span></div>
+        <div class="tcard art"><img class="pic" src="art/cards/cups_09.webp" alt=""><div class="n">IX</div><div class="a"></div><div class="nm">Nine of Cups</div></div>
+      </div></div>
+      <div class="btns">
+        <button class="btn main" id="rWith">Întoarce, cu raze</button>
+        <button class="btn" id="rWithout">Fără raze (ca acum)</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="s-veil">
+  <h2><small>3.2</small>Vălul</h2>
+  <p class="note">Cartea apare sub sticlă striată (<code>FlutedGlass</code>). Pe măsură ce vine textul citirii, sticla se limpezește. Aici „textul” durează 3 secunde.</p>
+  <div class="x-row">
+    <div class="stage">
+      <div class="veilcard" id="vcard"><div class="veil" id="veil"></div></div>
+      <div class="readout" id="vread"></div>
+      <div class="btns">
+        <button class="btn main" id="vLift">Citește</button>
+        <button class="btn" id="vBack">Pune vălul la loc</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="s-wait">
+  <h2><small>3.3</small>Așteptarea citirii</h2>
+  <p class="note">Ce vede omul până vine primul rând. În stânga, conturul (<code>PulsingBorder</code>, Paper) e pe cartea însăși. În dreapta e globul de sticlă (Liquid Glass Orb, ReactDrops) în starea „gândește”.</p>
+  <div class="x-row">
+    <div class="stage">
+      <div class="halo"><div class="x-ring" id="ring"></div><div class="cback"><span>IX</span></div></div>
+      <p class="stream" id="sA">The cup is full. Let it stay full for a day.</p>
+      <div class="btns"><button class="btn main" data-wait="A">Așteaptă</button></div>
+    </div>
+    <div class="stage">
+      <div class="big"><div class="cback"><span>IX</span></div></div>
+      <div class="orbbox" id="orb"></div>
+      <p class="stream" id="sB">The cup is full. Let it stay full for a day.</p>
+      <div class="btns"><button class="btn main" data-wait="B">Așteaptă</button></div>
+    </div>
+  </div>
+</section>
+
+<section id="s-backs">
+  <h2><small>3.4</small>Spatele cărților</h2>
+  <p class="note">Fumul și granulația sunt desenate o singură dată, la încărcare, și puse ca imagine pe toate cărțile. După desen nu mai rulează nimic.</p>
+  <div class="fans">
+    <div class="fanrow"><div class="cap"><b>Acum</b><span>gradient CSS</span></div><div class="minifan" data-back="css"></div></div>
+    <div class="fanrow"><div class="cap"><b>Fum</b><span id="tSmoke">SmokeRing, desenat o dată</span></div><div class="minifan" data-back="smoke"></div></div>
+    <div class="fanrow"><div class="cap"><b>Granulație</b><span id="tGrain">GrainGradient, desenat o dată</span></div><div class="minifan" data-back="grain"></div></div>
+  </div>
+</section>
+
+<section id="s-rank">
+  <h2><small>3.5</small>Rangul nou</h2>
+  <p class="note">Acum un rang nou e doar un mesaj scurt jos pe ecran. Aici e un moment întreg: bile roz care se unesc (<code>Metaballs</code>) în spatele titlului, câteva secunde, apoi se sting. Varianta cu cărțile pe orbită (Depth Field) nu e în pachetul nostru, așa că lipsește de aici.</p>
+  <div class="x-row">
+    <div class="stage rank">
+      <div class="blobs" id="blobs"></div>
+      <div class="title" id="rtitle"><small>A new rank</small><b>Knight of Cups</b><span>20 cards seen</span></div>
+      <div class="btns"><button class="btn main" id="rankGo">Rang nou</button></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <p>Nu sunt aici: 3.7 (mișcarea cu arc din Fan Gallery), pentru că ține de mișcare, nu de un shader.</p>
+  <p>Paper Shaders 0.0.82, Apache-2.0 (vendor/LICENSE-PaperShaders.txt, vendor/NOTICE-PaperShaders.txt). ReactDrops, ReactDrops Component License (vendor/LICENSE-ReactDrops.txt).</p>
+</footer>
+</div>
+
+<script src="vendor/reactdrops.js"></script>
+<script src="vendor/paper-shaders.js"></script>
+<script>
+(() => {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const P = window.PaperShaders;
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduced) $('#rm').hidden = false;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  const frames = (n = 2) => new Promise((r) => { const f = () => (--n ? requestAnimationFrame(f) : r()); requestAnimationFrame(f); });
+
+  // How many WebGL canvases the page holds right now: the budget from the report.
+  setInterval(() => { $('#ctx').textContent = document.querySelectorAll('canvas').length; }, 400);
+
+  /* ---------- Paper Shaders, vanilla ---------- */
+  const C = (s) => P.getShaderColorFromString(s);
+  const colors = (list) => ({ u_colors: list.map(C), u_colorsCount: list.length });
+  const noise = P.getShaderNoiseTexture();
+  const noiseReady = noise.decode().catch(() => {});
+  const loadImg = (src) => { const i = new Image(); i.src = src; return i.decode().then(() => i); };
+  function sizing(o = {}) {
+    const s = { ...P.defaultObjectSizing, ...o };
+    return {
+      u_fit: P.ShaderFitOptions[s.fit], u_scale: s.scale, u_rotation: s.rotation, u_offsetX: s.offsetX, u_offsetY: s.offsetY,
+      u_originX: s.originX, u_originY: s.originY, u_worldWidth: s.worldWidth, u_worldHeight: s.worldHeight,
+    };
+  }
+  // A shader in el. keep: the drawing stays readable (for the card backs drawn once).
+  async function mount(el, name, uniforms, { speed = 1, frame = 0, size = {}, keep = false } = {}) {
+    await noiseReady;
+    return new P.ShaderMount(el, P[`${name}FragmentShader`], { ...uniforms, ...sizing(size) },
+      keep ? { preserveDrawingBuffer: true, premultipliedAlpha: true } : undefined, speed, frame);
+  }
+  function unmount(m, el) { try { m?.dispose(); } catch { /* already gone */ } if (el) el.innerHTML = ''; }
+
+  const PINK = '#E05A9B', WINE = '#6A0F44', PLUM = '#3A1238', BASE = '#160A1C', DEEP = '#050207', CARD = '#1A0A22';
+  const CLEAR = '#00000000';
+
+  /* ---------- 3.6 backgrounds ---------- */
+  const bgs = {
+    rd(el) {
+      // The same values as the app (app.js, the living background).
+      window.RD?.mount(el, 'FluidGlassGradient', {
+        shape: 'background', baseColor: BASE, colorA: DEEP, colorB: WINE, colorC: PLUM, seed: 118,
+        speed: 0.35, distortion: 0.9, relief: 0.35, refraction: 0.12, reflection: 0.15, dispersion: 0.15,
+        softness: 0.95, clusterIntensity: 1.6, grain: 0.09, animatedGrain: true, grainMode: 'fine',
+      });
+    },
+    mesh(el) {
+      return mount(el, 'meshGradient', {
+        ...colors([DEEP, WINE, BASE, PLUM, DEEP]), u_distortion: 0.85, u_swirl: 0.35, u_grainMixer: 0.2, u_grainOverlay: 0.1,
+      }, { speed: 0.18, size: { fit: 'cover' } });
+    },
+    grain(el) {
+      return mount(el, 'grainGradient', {
+        u_colorBack: C('#0C0610'), ...colors([WINE, PLUM, BASE]), u_softness: 0.9, u_intensity: 0.35, u_noise: 0.3,
+        u_shape: P.GrainGradientShapes.corners, u_noiseTexture: noise,
+      }, { speed: 0.25, size: { fit: 'cover' } });
+    },
+  };
+  document.querySelectorAll('[data-bg]').forEach((s) => { try { bgs[s.dataset.bg](s.querySelector('.layer')); } catch (e) { console.warn(e); } });
+
+  /* ---------- 3.1 the reveal ---------- */
+  let busy = false;
+  async function turn(withRays) {
+    if (busy) return;
+    busy = true;
+    const flip = $('#rflip');
+    if (flip.classList.contains('open')) { flip.classList.remove('open'); await wait(900); }
+    const rays = $('#rays');
+    let m = null;
+    if (withRays) {
+      m = await mount(rays, 'godRays', {
+        u_colorBack: C(CLEAR), u_colorBloom: C(PINK), ...colors([`${PINK}66`, `${WINE}99`, '#F7F1F544']),
+        u_density: 0.2, u_spotty: 0.45, u_midSize: 0.3, u_midIntensity: 0.5, u_intensity: 0.55, u_bloom: 0.3, u_noiseTexture: noise,
+      }, { speed: 0.5 });
+      rays.classList.remove('off'); rays.classList.add('on');
+      await wait(150);
+    }
+    flip.classList.add('open');
+    if (m) {
+      await wait(1600);
+      rays.classList.add('off'); rays.classList.remove('on');
+      await wait(1300);
+      unmount(m, rays);
+    } else await wait(1000);
+    busy = false;
+  }
+  $('#rWith').onclick = () => turn(true);
+  $('#rWithout').onclick = () => turn(false);
+
+  /* ---------- 3.2 the veil ---------- */
+  const VEIL = { u_distortion: 0.9, u_blur: 0.45, u_shadows: 0.3, u_highlights: 0.12, u_edges: 0.3 };
+  let veil = null, lifting = false;
+  async function putVeil() {
+    unmount(veil, $('#veil'));
+    const img = await loadImg('art/cards/major_02.webp');
+    veil = await mount($('#veil'), 'flutedGlass', {
+      u_image: img, u_colorBack: C(CLEAR), u_colorShadow: C('#0C0610'), u_colorHighlight: C('#F7F1F5'),
+      u_size: 0.55, u_angle: 0, u_shift: 0, u_stretch: 0,
+      u_distortionShape: P.GlassDistortionShapes.prism, u_shape: P.GlassGridShapes.lines,
+      u_marginLeft: 0, u_marginRight: 0, u_marginTop: 0, u_marginBottom: 0, u_grainMixer: 0.1, u_grainOverlay: 0.06, ...VEIL,
+    }, { speed: 0, size: { fit: 'cover' } });
+    $('#vread').textContent = 'The High Priestess, sub văl';
+  }
+  async function lift() {
+    if (lifting || !veil) return;
+    lifting = true;
+    const t0 = performance.now(), dur = 3000;
+    await new Promise((done) => {
+      const step = (t) => {
+        const k = Math.min(1, (t - t0) / dur);
+        const e = 1 - (1 - k) ** 3; // ease out
+        const u = {};
+        for (const [key, v] of Object.entries(VEIL)) u[key] = v * (1 - e);
+        veil.setUniforms(u);
+        $('#vread').textContent = `textul citirii: ${Math.round(k * 100)}%`;
+        if (k < 1) requestAnimationFrame(step); else done();
+      };
+      requestAnimationFrame(step);
+    });
+    // Clear: the shader goes, a plain picture takes its place (no WebGL left).
+    const v = $('#veil');
+    unmount(veil, v); veil = null;
+    v.innerHTML = '<img class="plain" src="art/cards/major_02.webp" alt="">';
+    $('#vread').textContent = 'limpede, efectul s-a închis';
+    lifting = false;
+  }
+  $('#vLift').onclick = lift;
+  $('#vBack').onclick = () => { if (!lifting) putVeil(); };
+  putVeil();
+
+  /* ---------- 3.3 waiting ---------- */
+  const waits = {
+    async A() {
+      const el = $('#ring');
+      // The ring's box is the card plus 34 px on each side; the border sits just outside the card.
+      const pad = 30, mx = pad / el.clientWidth, my = pad / el.clientHeight;
+      const m = await mount(el, 'pulsingBorder', {
+        u_colorBack: C(CLEAR), ...colors([PINK, '#B3266F', '#F7F1F5cc']),
+        u_roundness: 0.18, u_thickness: 0.05, u_softness: 0.9, u_intensity: 0.3, u_bloom: 0.5,
+        u_spots: 4, u_spotSize: 0.6, u_pulse: 0.35, u_smoke: 0.35, u_smokeSize: 0.5,
+        u_marginLeft: mx, u_marginRight: mx, u_marginTop: my, u_marginBottom: my,
+        u_aspectRatio: P.PulsingBorderAspectRatios.auto, u_noiseTexture: noise,
+      }, { speed: 0.7 });
+      el.classList.add('on');
+      return () => { el.classList.remove('on'); setTimeout(() => unmount(m, el), 700); };
+    },
+    async B() {
+      const el = $('#orb');
+      const h = window.RD?.mount(el, 'LiquidGlassOrb', {
+        // Shaped like the bundle's own palettes (a light base, three tones): ours in pink and wine.
+        state: 'thinking', size: 110, baseColor: '#F7F1F5', colorA: WINE, colorB: PINK, colorC: '#F6BCD6', seed: 68, animateEntrance: true,
+      });
+      el.classList.add('on');
+      // Unmount the React root, not just the DOM: RD.mount reuses a root it still holds for this element.
+      return () => { el.classList.remove('on'); setTimeout(() => h?.unmount(), 700); };
+    },
+  };
+  document.querySelectorAll('[data-wait]').forEach((b) => {
+    b.onclick = async () => {
+      const k = b.dataset.wait, text = $(`#s${k}`);
+      b.disabled = true;
+      text.classList.remove('on');
+      const stop = await waits[k]();
+      await wait(3500); // the stream's first line arrives
+      stop();
+      text.classList.add('on');
+      await wait(2500);
+      text.classList.remove('on');
+      b.disabled = false;
+    };
+  });
+
+  /* ---------- 3.4 card backs, drawn once ---------- */
+  const ANGLES = [-24, -12, 0, 12, 24];
+  document.querySelectorAll('.minifan').forEach((f) => {
+    f.innerHTML = ANGLES.map((r) => `<div class="cback" style="--r:${r}deg"><span>IX</span></div>`).join('');
+  });
+  async function snapshot(name, uniforms, opts) {
+    const host = document.createElement('div');
+    host.style.cssText = 'position:fixed;left:-2000px;top:0;width:300px;height:504px;';
+    document.body.append(host);
+    await noiseReady;
+    // Only the real work is timed: compiling the shader, drawing once, reading the picture.
+    // The wait for the canvas to get its size is not (in a slow or hidden tab it can take seconds).
+    let t = performance.now();
+    const m = await mount(host, name, uniforms, { ...opts, speed: 0, keep: true });
+    let ms = performance.now() - t;
+    await frames(2);
+    t = performance.now();
+    m.setFrame(opts.frame ?? 0); // draws now, at the canvas's real size
+    const url = host.querySelector('canvas').toDataURL('image/webp', 0.9);
+    ms += performance.now() - t;
+    unmount(m); host.remove();
+    return { url, ms: Math.round(ms) };
+  }
+  const backs = {
+    // Big enough to fill the card, the light high and to the left, like the CSS back today.
+    smoke: () => snapshot('smokeRing', {
+      u_colorBack: C(CARD), ...colors([`${PINK}b0`, '#B3266Fa0', `${WINE}c0`, PLUM]),
+      u_noiseScale: 2.6, u_noiseIterations: 8, u_radius: 0.3, u_thickness: 0.65, u_innerShape: 0.9, u_noiseTexture: noise,
+    }, { frame: 4000, size: { fit: 'contain', scale: 1.3, offsetX: -0.1, offsetY: -0.25 } }),
+    grain: () => snapshot('grainGradient', {
+      u_colorBack: C(CARD), ...colors([PINK, WINE, PLUM, CARD]), u_softness: 1, u_intensity: 0.4, u_noise: 0.5,
+      u_shape: P.GrainGradientShapes.corners, u_noiseTexture: noise,
+    }, { frame: 2000, size: { fit: 'cover', rotation: 180 } }),
+  };
+  (async () => {
+    for (const [k, make] of Object.entries(backs)) {
+      try {
+        const { url, ms } = await make();
+        document.querySelectorAll(`[data-back="${k}"] .cback`).forEach((c) => { c.style.backgroundImage = `url(${url})`; });
+        $(k === 'smoke' ? '#tSmoke' : '#tGrain').textContent = `desenat o dată, în ${ms} ms; 0 efecte rămase`;
+      } catch (e) { console.warn(e); }
+    }
+  })();
+
+  /* ---------- 3.5 a new rank ---------- */
+  let ranking = false;
+  $('#rankGo').onclick = async () => {
+    if (ranking) return;
+    ranking = true;
+    const el = $('#blobs'), title = $('#rtitle');
+    title.classList.remove('on');
+    const m = await mount(el, 'metaballs', {
+      u_colorBack: C(CLEAR), ...colors([PINK, '#B3266F', WINE, PLUM]), u_count: 12, u_size: 0.6, u_noiseTexture: noise,
+    }, { speed: 0.6, size: { scale: 0.9 } });
+    el.classList.add('on');
+    await wait(300);
+    title.classList.add('on');
+    await wait(4200);
+    el.classList.remove('on');
+    await wait(1000);
+    unmount(m, el);
+    ranking = false;
+  };
+})();
+</script>
+</body>
+</html>

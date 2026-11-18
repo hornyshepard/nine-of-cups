@@ -455,3 +455,57 @@ p { margin: 0; }
 .askcard { position: relative; }
 .askcard .link { justify-self: start; }
 .center { text-align: center; }
+
+/* ---------- effects (fx.js, Paper Shaders; see research/visual-effects/REPORT.md) ---------- */
+.fx { pointer-events: none; }
+/* the card back, drawn once as a picture of smoke; the CSS gradient above stays as the fallback */
+.fx-backs .cback { background: var(--cback-img) center / cover no-repeat, #1A0A22; }
+/* rays behind the cards while they turn over */
+.fx-host { isolation: isolate; }
+.fx-rays {
+  position: absolute; left: 50%; top: 50%; width: min(560px, 150vw); aspect-ratio: 1; transform: translate(-50%, -50%); z-index: -1;
+  opacity: 0; transition: opacity .5s var(--ease);
+  -webkit-mask-image: radial-gradient(closest-side, #000 35%, transparent); mask-image: radial-gradient(closest-side, #000 35%, transparent);
+}
+.fx-rays.on { opacity: 1; }
+.fx-rays.slow { transition-duration: 1.3s; }
+/* fluted glass over a painted face: above the painting, under the fade, the frame and the name */
+.fx-veil { position: absolute; inset: 0; }
+/* a glowing contour on the card while the reading has not started */
+.fx-ring { position: absolute; inset: 0; z-index: 2; opacity: 0; transition: opacity .6s var(--ease); }
+.fx-ring.on { opacity: 1; }
+/* a new rank: the whole screen for a moment */
+.fx-rank {
+  position: absolute; inset: 0; z-index: 10; display: grid; place-items: center; isolation: isolate; cursor: pointer;
+  background: rgba(12, 6, 16, .55); backdrop-filter: blur(18px); -webkit-backdrop-filter: blur(18px);
+  opacity: 0; transition: opacity .6s var(--ease);
+}
+.fx-rank.on { opacity: 1; }
+.fx-rank .blobs { position: absolute; inset: 0; z-index: -1; filter: blur(10px); }
+.fx-rank-title { text-align: center; transform: translateY(14px); filter: blur(6px); transition: transform .9s var(--ease) .15s, filter .9s var(--ease) .15s; }
+.fx-rank.on .fx-rank-title { transform: none; filter: none; }
+.fx-rank-title small { display: block; font: 400 11px/1 var(--font); letter-spacing: .16em; text-transform: uppercase; color: var(--dim); margin-bottom: 12px; }
+.fx-rank-title b { display: block; font: italic 400 46px/1 var(--display); }
+.fx-rank-title span { display: block; margin-top: 14px; color: var(--faint); font-size: 13px; }
+
+/* ---------- the reading, one card at a time (18 Nov 2026) ---------- */
+/* Each card large, face down until it scrolls into view; then it rises, turns over, and its text comes up under it. */
+.chapters { display: grid; gap: 40px; margin-top: 18px; }
+.chapter { --cw: min(64vw, 270px); display: grid; justify-items: center; gap: 24px; scroll-margin-top: 24px; }
+.ch-card { position: relative; width: var(--cw); }
+.chapter .flip { perspective: 1400px; }
+.chapter .flip, .chapter .flip .inner { width: var(--cw); aspect-ratio: 5 / 8.4; }
+.chapter .tcard, .chapter .cback { --w: var(--cw); }
+.chapter .tcard { box-shadow: 0 0 70px -14px rgba(224, 90, 155, .55), 0 26px 50px -26px #000; }
+.chapter .flip { opacity: 0; transform: translateY(48px) scale(.9) rotate(-2.5deg); transition: opacity .9s var(--ease), transform 1.1s var(--ease); }
+.chapter.in .flip { opacity: 1; transform: none; }
+.chapter.in .flip .inner { transform: rotateY(180deg); transition: transform 1.15s var(--ease) .4s; }
+.chapter .ch-text { width: 100%; display: grid; gap: 4px; opacity: 0; transform: translateY(18px); transition: opacity .8s var(--ease) 1s, transform .8s var(--ease) 1s; }
+.chapter.in .ch-text { opacity: 1; transform: none; }
+.ch-text .who { font: italic 400 24px/1.15 var(--display); }
+.ch-text .txt { margin-top: 6px; }
+.chapter .new { bottom: -11px; font-size: 14px; padding: 2px 10px; }
+/* a card whose text has not come yet stays soft; it sharpens as soon as its text starts */
+.chapter .tcard .pic, .chapter .tcard .a { transition: filter 1.2s var(--ease), transform 1.2s var(--ease), opacity 1.2s var(--ease); }
+.chapter.veiled .tcard .pic { filter: blur(10px) brightness(.75) saturate(.8); transform: scale(1.08); }
+.chapter.veiled .tcard .a { filter: blur(5px); opacity: .45; }
