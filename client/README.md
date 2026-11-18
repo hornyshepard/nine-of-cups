@@ -6,7 +6,8 @@ The tarot app for the Nine of Cups brand. It is plain HTML, CSS and JS with no b
 
 Start the server (`../server/README.md`). It serves this folder at `http://localhost:8880/`, with the API at `/api` on the same address.
 
-- If the page is served elsewhere, it calls `http://localhost:8880/api`.
+- Served from any other address (a real domain, the Mac's `.local` name), it calls `/api` on that same address.
+- Opened from a file, or from another local dev server (`localhost` on a port other than 8880), it calls `http://localhost:8880/api`.
 - In development you can point it at another server with `?api=http://localhost:9000`. Only local addresses are accepted, because the user's token is sent to that host.
 - Add `?demo=1` to skip the daily limit. The server must run with `DEMO=1`.
 

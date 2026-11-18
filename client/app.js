@@ -14,7 +14,11 @@
   // Inside the phone app (Capacitor) the server address comes from config.js.
   const NATIVE = !!window.Capacitor?.isNativePlatform?.();
   const CFG = window.NINE_CONFIG ?? {};
-  const API = (localApi ?? (NATIVE ? CFG.nativeApi : location.port === '8880' ? '' : 'http://localhost:8880')) + '/api';
+  // On the web the page comes from the app's own server, so the API is on the same address.
+  // Only a page opened from a file, or from another local dev server, looks for the server on localhost:8880.
+  const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
+  const devElsewhere = location.protocol === 'file:' || (LOCAL_HOSTS.includes(location.hostname) && location.port !== '8880');
+  const API = (localApi ?? (NATIVE ? CFG.nativeApi : devElsewhere ? 'http://localhost:8880' : '')) + '/api';
   const DEMO = qs.get('demo') === '1' || (NATIVE && !!CFG.nativeDemo);
   // ?demo=1&debug=1 shows what the cards saw (the neutral frame); a demo server only.
   const DEBUG = DEMO && qs.get('debug') === '1';
@@ -838,15 +842,17 @@
     const table = $('#dTable');
     $('#dHint').textContent = 'tap a pile to cut the deck';
     table.innerHTML = `<div class="cut">${[0, 1, 2].map((i) => `<button class="pile" data-p="${i}" aria-label="Pile ${i + 1}">${back()}${back()}${back()}</button>`).join('')}</div>`;
-    table.addEventListener('click', (e) => {
-      const b = e.target.closest('.pile');
-      if (!b || run !== drawRun) return;
+    // On each pile, not on the table: a tap between the piles must not use up the cut.
+    let done = false;
+    table.querySelectorAll('.pile').forEach((b) => b.addEventListener('click', () => {
+      if (done || run !== drawRun) return;
+      done = true;
       const offset = Number(b.dataset.p) * draw.spread.picks;
       const slots = Array.from({ length: draw.spread.picks }, (_, i) => (offset + i) % draw.spread.slots);
       table.innerHTML = `<div class="dealt">${draw.spread.positions.map((p, i) => `<div style="animation-delay:${i * 70}ms" title="${esc(p.label)}">${flipCard({ id: 'major_00' })}</div>`).join('')}</div>`;
       $('#dHint').textContent = 'dealing…';
       reveal(draw, slots, run);
-    }, { once: true });
+    }));
   }
 
   async function reveal(draw, slots, run) {
