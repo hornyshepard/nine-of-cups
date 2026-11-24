@@ -227,8 +227,8 @@
     return c ? art(c.suit === 'major' ? MAJOR_ICON[c.number] : SUIT_ICON[c.suit]) : '';
   };
 
-  // Painted faces (docs/CARD-ART.md): the majors and the cups so far. The others keep their line art.
-  const PAINTED = new Set(DECK.filter((c) => c.suit === 'major' || c.suit === 'cups').map((c) => c.id));
+  // Painted faces (docs/CARD-ART.md): all 78. A card that is not in the deck keeps the line art.
+  const PAINTED = new Set(DECK.map((c) => c.id));
 
   // `card` is a server Card ({id, reversed, ...}) or just an id.
   function face(card) {

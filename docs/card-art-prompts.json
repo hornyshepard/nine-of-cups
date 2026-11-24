@@ -1,72 +1,648 @@
 {
   "about": "Prompts for the painted deck. See CARD-ART.md. Full prompt = style + scene + grounds[ground] + accents[accent] + layout. Generate at 2:3 portrait.",
-  "style": "Contemporary metaphysical surrealist oil painting on fine linen canvas. One idealized figure with a calm sculptural face: almond-shaped eyes, long straight nose, small closed lips, smooth porcelain skin, serene and slightly melancholic, like a Renaissance portrait crossed with a Byzantine icon. One impossible, dreamlike detail painted as if it were completely normal. Smooth blended matte paint, soft directional light from the upper left, gentle shadows, faint canvas grain and very fine craquelure. Almost monochrome. Still, silent, poetic.",
-  "layout": "Vertical composition, the subject centered and fully inside the frame. One plain, continuous background runs unbroken to all four edges of the image: no bands, no stripes, no panels, no painting within a painting. Generous empty background above the subject (the top eighth of the image) and below it (the bottom sixth), with nothing painted there. No text, no letters, no numbers, no border, no frame around the image, no signature. The painting itself fills the whole image edge to edge: not a photograph of a canvas on a wall, no wall, no canvas edges, no shadow around it.",
+  "style": "Contemporary metaphysical surrealist oil painting on fine linen canvas. One idealized figure with a calm sculptural face: almond-shaped eyes, long straight nose, small closed lips, smooth porcelain skin, serene and slightly melancholic, like a Renaissance portrait crossed with a Byzantine icon. One impossible, dreamlike detail painted as if it were completely normal. Smooth blended matte paint, soft directional light from the upper left, gentle shadows, faint canvas grain and very fine craquelure. Almost monochrome. Still, silent, poetic. Painted in a modern metaphysical manner with simplified, smooth, sculpted forms, never a 19th-century academic or devotional painting and never a book illustration. Every face keeps the same icon-like features. Clothed, or at most a sculptural bare shoulder. No red drops or stains. Nothing hangs, drips or flows down into the bottom of the picture.",
+  "layout": "Vertical composition, the subject centered and fully inside the frame. One plain, continuous background runs unbroken to all four edges of the image: no bands, no stripes, no panels, no painting within a painting. Leave generous empty background on every side of the subject, the same flat tone from the very top edge to the very bottom edge. No text, no letters, no numbers, no border, no frame around the image, no signature. The painting itself fills the whole image edge to edge: not a photograph of a canvas on a wall, no wall, no canvas edges, no shadow around it.",
   "negative": "photograph, photorealistic skin pores, 3D render, CGI, digital art gloss, anime, cartoon, comic, smiling, open mouth, crowd, busy background, landscape clutter, text, letters, watermark, signature, ornate tarot border, frame, extra fingers, deformed hands",
   "grounds": {
-    "magenta": "The whole picture is dominated by one hot magenta-pink field, rose and fuchsia tones only, the figure itself painted in the same pink like a monochrome sculpture.",
+    "magenta": "The whole picture is dominated by one hot magenta-pink field, rose and fuchsia tones only, the figure itself painted in the same pink like a monochrome sculpture. Saturated hot magenta, vivid fuchsia, never dusty or muted rose.",
     "plum": "The whole picture is dominated by a deep velvet plum, near-black aubergine background, the figure lit softly in muted rose and violet tones.",
     "bone": "The whole picture is dominated by warm ivory, bone and pale sandstone tones, like an old fresco in daylight."
   },
   "accents": {
     "crimson": "A single small accent of deep crimson red, the only saturated red in the picture.",
-    "gold": "A single small accent of warm gold, the only gold in the picture.",
+    "gold": "A single small accent of warm gold, the only gold in the picture. The gold is warm yellow gold leaf, matte, never copper or orange, with no digital glow around it.",
     "white": "A single small accent of pure chalk white, the only white in the picture."
   },
   "cards": [
-    { "id": "major_00", "name": "The Fool", "ground": "magenta", "accent": "white", "sample": false,
-      "scene": "A young androgynous figure in profile steps calmly off the edge of a tall white cliff that is the edge of an open book's page, looking up, holding a single white rose; a small dog folded from paper sits at their heels." },
-    { "id": "major_01", "name": "The Magician", "ground": "bone", "accent": "crimson", "sample": false,
-      "scene": "A figure in a long robe, one hand raised holding a slender wand, the other pointing to the ground; above the head a thin red ribbon floats in the shape of an infinity sign; on a small stone table in front: a cup, a coin, a short sword and a twig." },
-    { "id": "major_02", "name": "The High Priestess", "ground": "plum", "accent": "white", "sample": true,
-      "scene": "A woman's face seen from the front, her veil is a sheet of perfectly still water falling from her hair, a pale crescent moon rests at her throat like a collar; she stands between two tall narrow niches, one black and one ivory." },
-    { "id": "major_03", "name": "The Empress", "ground": "magenta", "accent": "gold", "sample": false,
-      "scene": "A woman's head in profile, her long hair turns into ripe golden wheat and split pomegranates that flow down past her shoulders." },
-    { "id": "major_04", "name": "The Emperor", "ground": "bone", "accent": "crimson", "sample": false,
-      "scene": "A stern bearded head carved from sandstone, curled ram's horns grow from the stone of his temples, he sits on a plain square stone throne, a thin crimson cloak over one shoulder." },
-    { "id": "major_05", "name": "The Hierophant", "ground": "plum", "accent": "gold", "sample": false,
-      "scene": "A figure wearing a tall triple crown, two crossed golden keys held gently against closed lips, eyes lowered." },
-    { "id": "major_06", "name": "The Lovers", "ground": "magenta", "accent": "crimson", "sample": true,
-      "scene": "Two heads and shoulders in profile joined at the back of the head into one pale sculpture facing opposite ways: a young man with short cropped hair and a young woman with her hair gathered back; a single thin crimson thread runs from one chest to the other, with no drops." },
-    { "id": "major_07", "name": "The Chariot", "ground": "bone", "accent": "gold", "sample": false,
-      "scene": "A calm figure standing upright in a chariot carved from one block of pale stone, pulled by two resting sphinx heads, one black and one white; a small gold star on the figure's brow." },
-    { "id": "major_08", "name": "Strength", "ground": "magenta", "accent": "gold", "sample": false,
-      "scene": "A woman calmly closing the mouth of a large lion with one open hand; the lion's mane is made of folded pink paper; a thin garland of small gold flowers around her waist." },
-    { "id": "major_09", "name": "The Hermit", "ground": "plum", "accent": "gold", "sample": false,
-      "scene": "A tall hooded figure, face half in shadow, holds up a small lantern; the light inside the lantern is a tiny six-pointed star that lights only his hand and cheek." },
-    { "id": "major_10", "name": "Wheel of Fortune", "ground": "bone", "accent": "crimson", "sample": false,
-      "scene": "A serene face set in the centre of a large carved stone wheel, as if the face is the hub; a crimson ribbon is wound once around the rim, showing that the wheel turns." },
-    { "id": "major_11", "name": "Justice", "ground": "magenta", "accent": "gold", "sample": false,
-      "scene": "A woman with open steady eyes holds a pair of golden scales level in front of her; in one pan a single feather, in the other an egg, perfectly balanced." },
-    { "id": "major_12", "name": "The Hanged Man", "ground": "bone", "accent": "gold", "sample": false,
-      "scene": "Inside a tall arched stone window, a calm man hangs upside down by one ankle from a living branch, arms folded behind his back, a soft gold halo around his head; pale sky behind." },
-    { "id": "major_13", "name": "Death", "ground": "plum", "accent": "white", "sample": true,
-      "scene": "A still figure in profile whose lower half quietly dissolves into hundreds of white rose petals drifting away to one side; the face calm, eyes closed." },
-    { "id": "major_14", "name": "Temperance", "ground": "bone", "accent": "gold", "sample": false,
-      "scene": "A winged figure pours water from one gold cup into another; the stream of water bends sideways in an impossible slow arc between the cups." },
-    { "id": "major_15", "name": "The Devil", "ground": "plum", "accent": "crimson", "sample": false,
-      "scene": "Two small pale figures stand chained to a black stone pedestal, the crimson chains hang so loose around their necks they could lift them off; a horned shadow falls on the wall behind." },
-    { "id": "major_16", "name": "The Tower", "ground": "plum", "accent": "gold", "sample": false,
-      "scene": "A tall stone head shaped like a tower, a thin bolt of gold lightning splits the crown open, white doves fly out of the crack." },
-    { "id": "major_17", "name": "The Star", "ground": "plum", "accent": "gold", "sample": true,
-      "scene": "A woman kneels at the edge of still water, pouring from two clay jars, one into the water and one onto the ground; one large eight-pointed gold star hangs in the dark sky above her, with seven small faint ones." },
-    { "id": "major_18", "name": "The Moon", "ground": "plum", "accent": "white", "sample": false,
-      "scene": "A sleeping woman's face in profile, the full moon rests on her closed eyelid like a pearl; below, a narrow path leads to dark water, a porcelain dog and a porcelain wolf sit on either side of it." },
-    { "id": "major_19", "name": "The Sun", "ground": "bone", "accent": "gold", "sample": false,
-      "scene": "A child's calm face seen from the front, large gold sunflower petals radiate around the head like a halo, eyes open and clear." },
-    { "id": "major_20", "name": "Judgement", "ground": "bone", "accent": "crimson", "sample": false,
-      "scene": "A figure rises out of an open stone box, arms open, face lifted; from the clouds above a long trumpet reaches down, a small crimson banner hanging from it." },
-    { "id": "major_21", "name": "The World", "ground": "magenta", "accent": "gold", "sample": false,
-      "scene": "A dancer floating inside a large oval wreath of laurel leaves made of folded paper, one long gold ribbon wound around her body." },
-    { "id": "cups_01", "name": "Ace of Cups", "ground": "magenta", "accent": "white", "sample": true,
-      "scene": "A hand rises from below holding one tall cup; five thin streams of water overflow from its rim, a white dove dives head-first into the cup." },
-    { "id": "cups_09", "name": "Nine of Cups", "ground": "magenta", "accent": "gold", "sample": true,
-      "scene": "A content figure sits upright with arms crossed and eyes half closed; behind and above them nine gold cups stand in a gentle arch like a halo." },
-    { "id": "wands_01", "name": "Ace of Wands", "ground": "bone", "accent": "gold", "sample": false,
-      "scene": "A hand rises from below holding a straight branch; fresh green-gold leaves sprout from it, a few leaves drift away." },
-    { "id": "swords_01", "name": "Ace of Swords", "ground": "plum", "accent": "gold", "sample": false,
-      "scene": "A hand rises from below holding an upright pale sword; the tip passes through a small gold crown floating in the air." },
-    { "id": "pentacles_01", "name": "Ace of Pentacles", "ground": "bone", "accent": "gold", "sample": false,
-      "scene": "Two open hands offer one large gold coin engraved with a five-pointed star, in front of a small arched gate of white roses." }
-  ]
+    {
+      "id": "major_00",
+      "name": "The Fool",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A young androgynous figure in profile steps calmly off the edge of a tall white cliff that is the edge of an open book's page, looking up, holding a single white rose; a small dog folded from paper sits at their heels."
+    },
+    {
+      "id": "major_01",
+      "name": "The Magician",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A figure in a long robe, one hand raised holding a slender wand, the other pointing to the ground; above the head a thin red ribbon floats in the shape of an infinity sign; on a small stone table in front: a cup, a coin, a short sword and a twig."
+    },
+    {
+      "id": "major_02",
+      "name": "The High Priestess",
+      "ground": "plum",
+      "accent": "white",
+      "sample": true,
+      "scene": "A woman's face seen from the front, her veil is a sheet of perfectly still water falling from her hair, a pale crescent moon rests at her throat like a collar; she stands between two tall narrow niches, one black and one ivory."
+    },
+    {
+      "id": "major_03",
+      "name": "The Empress",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A woman's head in profile, her long hair turns into ripe golden wheat and split pomegranates that flow down past her shoulders."
+    },
+    {
+      "id": "major_04",
+      "name": "The Emperor",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A stern bearded head carved from sandstone, curled ram's horns grow from the stone of his temples, he sits on a plain square stone throne, a thin crimson cloak over one shoulder."
+    },
+    {
+      "id": "major_05",
+      "name": "The Hierophant",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure wearing a tall triple crown, two crossed golden keys held gently against closed lips, eyes lowered."
+    },
+    {
+      "id": "major_06",
+      "name": "The Lovers",
+      "ground": "magenta",
+      "accent": "crimson",
+      "sample": true,
+      "scene": "Two heads and shoulders in profile joined at the back of the head into one pale sculpture facing opposite ways: a young man with short cropped hair and a young woman with her hair gathered back; a single thin crimson thread runs from one chest to the other, with no drops."
+    },
+    {
+      "id": "major_07",
+      "name": "The Chariot",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A calm figure standing upright in a chariot carved from one block of pale stone, pulled by two resting sphinx heads, one black and one white; a small gold star on the figure's brow."
+    },
+    {
+      "id": "major_08",
+      "name": "Strength",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A woman calmly closing the mouth of a large lion with one open hand; the lion's mane is made of folded pink paper; a thin garland of small gold flowers around her waist."
+    },
+    {
+      "id": "major_09",
+      "name": "The Hermit",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A tall hooded figure, face half in shadow, holds up a small lantern; the light inside the lantern is a tiny six-pointed star that lights only his hand and cheek."
+    },
+    {
+      "id": "major_10",
+      "name": "Wheel of Fortune",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A serene face set in the centre of a large carved stone wheel, as if the face is the hub; a crimson ribbon is wound once around the rim, showing that the wheel turns."
+    },
+    {
+      "id": "major_11",
+      "name": "Justice",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A woman with open steady eyes holds a pair of golden scales level in front of her; in one pan a single feather, in the other an egg, perfectly balanced."
+    },
+    {
+      "id": "major_12",
+      "name": "The Hanged Man",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "Inside a tall arched stone window, a calm man hangs upside down by one ankle from a living branch, arms folded behind his back, a soft gold halo around his head; pale sky behind."
+    },
+    {
+      "id": "major_13",
+      "name": "Death",
+      "ground": "plum",
+      "accent": "white",
+      "sample": true,
+      "scene": "A still figure in profile whose lower half quietly dissolves into hundreds of white rose petals drifting away to one side; the face calm, eyes closed."
+    },
+    {
+      "id": "major_14",
+      "name": "Temperance",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A winged figure pours water from one gold cup into another; the stream of water bends sideways in an impossible slow arc between the cups."
+    },
+    {
+      "id": "major_15",
+      "name": "The Devil",
+      "ground": "plum",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "Two small pale figures stand chained to a black stone pedestal, the crimson chains hang so loose around their necks they could lift them off; a horned shadow falls on the wall behind."
+    },
+    {
+      "id": "major_16",
+      "name": "The Tower",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A tall stone head shaped like a tower, a thin bolt of gold lightning splits the crown open, white doves fly out of the crack."
+    },
+    {
+      "id": "major_17",
+      "name": "The Star",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": true,
+      "scene": "A woman kneels at the edge of still water, pouring from two clay jars, one into the water and one onto the ground; one large eight-pointed gold star hangs in the dark sky above her, with seven small faint ones."
+    },
+    {
+      "id": "major_18",
+      "name": "The Moon",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A sleeping woman's face in profile, the full moon rests on her closed eyelid like a pearl; below, a narrow path leads to dark water, a porcelain dog and a porcelain wolf sit on either side of it."
+    },
+    {
+      "id": "major_19",
+      "name": "The Sun",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A child's calm face seen from the front, large gold sunflower petals radiate around the head like a halo, eyes open and clear."
+    },
+    {
+      "id": "major_20",
+      "name": "Judgement",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A figure rises out of an open stone box, arms open, face lifted; from the clouds above a long trumpet reaches down, a small crimson banner hanging from it."
+    },
+    {
+      "id": "major_21",
+      "name": "The World",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A dancer floating inside a large oval wreath of laurel leaves made of folded paper, one long gold ribbon wound around her body."
+    },
+    {
+      "id": "cups_01",
+      "name": "Ace of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": true,
+      "scene": "A hand rises from below holding one tall cup; five thin streams of water overflow from its rim, a white dove dives head-first into the cup."
+    },
+    {
+      "id": "cups_02",
+      "name": "Two of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A young man and a young woman face each other in profile, each holding a cup; the water rises from both cups and joins into one slow arc between them, a small white dove resting on the arc."
+    },
+    {
+      "id": "cups_03",
+      "name": "Three of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "Three young women in long dresses stand close in a circle, raising three cups together; three thin streams rise from the cups and braid into one, a white dove above them."
+    },
+    {
+      "id": "cups_04",
+      "name": "Four of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A figure sits cross-legged under a bare tree, arms folded, eyes half closed; three cups stand on the ground in front of them; a hand reaches out of a small white cloud beside them, offering a fourth cup they do not see."
+    },
+    {
+      "id": "cups_05",
+      "name": "Five of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A figure in a long cloak stands with the head bowed; three cups lie on their side at their feet, the spilled water lying still as a mirror; behind the figure two cups still stand upright, unseen."
+    },
+    {
+      "id": "cups_06",
+      "name": "Six of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A child hands another child a cup filled with small white flowers; behind them five more cups with white flowers stand in one neat, evenly spaced row on a low step, like a quiet memory."
+    },
+    {
+      "id": "cups_07",
+      "name": "Seven of Cups",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure seen from behind faces seven cups standing in one gentle, evenly spaced arc on a small flat cloud; each cup holds a different small thing: a pearl, a tiny tower, a laurel wreath, a white dove, a veiled face, a jewel, a coiled snake."
+    },
+    {
+      "id": "cups_08",
+      "name": "Eight of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A cloaked figure walks away towards distant pink hills under a pale crescent moon, leaving behind eight cups stacked neatly in two rows, five on the bottom row and three on top; each of their footprints is filled with still water."
+    },
+    {
+      "id": "cups_09",
+      "name": "Nine of Cups",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": true,
+      "scene": "A content figure sits upright with arms crossed and eyes half closed; behind and above them nine gold cups stand in a gentle arch like a halo."
+    },
+    {
+      "id": "cups_10",
+      "name": "Ten of Cups",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A couple stands with their arms around each other, seen from behind, two small children dancing beside them; ten gold cups, evenly spaced, arch across the pink sky above them in one single curve like a rainbow."
+    },
+    {
+      "id": "cups_11",
+      "name": "Page of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A young page in a soft tunic holds up one cup; a small white fish leans out of the cup and looks back at the page, who looks at it calmly."
+    },
+    {
+      "id": "cups_12",
+      "name": "Knight of Cups",
+      "ground": "magenta",
+      "accent": "white",
+      "sample": false,
+      "scene": "A young knight rides a slow white horse, holding a cup out in front of him as if offering it; the horse's mane and tail fall like flowing water."
+    },
+    {
+      "id": "cups_13",
+      "name": "Queen of Cups",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A queen sits at the edge of a calm sea on a throne carved with shells, gazing into an ornate closed gold cup in her hands; the hem of her dress turns into small still waves."
+    },
+    {
+      "id": "cups_14",
+      "name": "King of Cups",
+      "ground": "magenta",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A king sits on a stone throne that floats on a calm sea, holding a gold cup in one hand and a short sceptre in the other; a dolphin leaps far behind him."
+    },
+    {
+      "id": "wands_01",
+      "name": "Ace of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A hand rises from below holding a straight branch; fresh green-gold leaves sprout from it, a few leaves drift away."
+    },
+    {
+      "id": "wands_02",
+      "name": "Two of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure stands on a stone balcony holding a small gold globe and looking out at the horizon; one living staff is fixed to the wall beside them, another in their hand, both sprouting leaves."
+    },
+    {
+      "id": "wands_03",
+      "name": "Three of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure seen from behind stands on a pale cliff between three tall budding staffs, looking out at three tiny ships with gold sails on a still sea."
+    },
+    {
+      "id": "wands_04",
+      "name": "Four of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "Four tall flowering staffs, two on each side, hold up a garland of flowers and gold ribbon like a doorway; beyond it two figures raise small bouquets in welcome."
+    },
+    {
+      "id": "wands_05",
+      "name": "Five of Wands",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "Five young figures in plain tunics stand in a loose circle, calm, each raising one long staff; the five staffs meet and cross at one single point high above their heads, as if the quarrel were a dance; one figure wears a crimson sash."
+    },
+    {
+      "id": "wands_06",
+      "name": "Six of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A rider on a white horse wears a gold laurel wreath and holds a staff topped with another wreath; behind the rider five more staffs stand upright in one neat row, held by no one."
+    },
+    {
+      "id": "wands_07",
+      "name": "Seven of Wands",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A figure on a ridge holds one staff crosswise, calm and steady; six staffs rise towards them from below the ridge; a small crimson cloak lifts in the wind."
+    },
+    {
+      "id": "wands_08",
+      "name": "Eight of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "Eight flowering staffs fly in parallel diagonally through an empty pale sky like slow arrows, in two neat groups of four, over a tiny river and hill; no people."
+    },
+    {
+      "id": "wands_09",
+      "name": "Nine of Wands",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A tired, watchful figure leans on one staff; behind them eight staffs stand upright in one evenly spaced row like a fence; a thin crimson thread is tied around their staff."
+    },
+    {
+      "id": "wands_10",
+      "name": "Ten of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure carries a heavy bundle of ten staffs in their arms, walking towards a small town; the bundle sprouts fresh leaves and one gold flower."
+    },
+    {
+      "id": "wands_11",
+      "name": "Page of Wands",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A young page holds a tall staff and studies the single new leaf growing from it; a crimson feather in the page's cap, small pyramids far behind."
+    },
+    {
+      "id": "wands_12",
+      "name": "Knight of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A knight on a rearing pale horse holds a staff high; the horse's mane is a crown of small gold flames shaped like leaves."
+    },
+    {
+      "id": "wands_13",
+      "name": "Queen of Wands",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A queen sits on a throne carved with lions, holding a staff in one hand and a large gold sunflower in the other; a black cat sits at her feet."
+    },
+    {
+      "id": "wands_14",
+      "name": "King of Wands",
+      "ground": "bone",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A king sits in profile holding a living staff that grows leaves; a small crimson salamander rests on the arm of his throne."
+    },
+    {
+      "id": "swords_01",
+      "name": "Ace of Swords",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A hand rises from below holding an upright pale sword; the tip passes through a small gold crown floating in the air."
+    },
+    {
+      "id": "swords_02",
+      "name": "Two of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A woman in a white blindfold sits on a stone bench holding two slender swords crossed over her chest; behind her a pale crescent moon over perfectly still water."
+    },
+    {
+      "id": "swords_03",
+      "name": "Three of Swords",
+      "ground": "plum",
+      "accent": "crimson",
+      "sample": false,
+      "scene": "A pale porcelain heart floats in the dark, passed cleanly through by three slender swords; a single fine crimson line runs along a crack in the porcelain; white feathers drift down around it. No blood."
+    },
+    {
+      "id": "swords_04",
+      "name": "Four of Swords",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure lies at rest on a stone tomb, hands joined, eyes closed, sleeping; three swords hang point down on the wall above, a fourth lies along the tomb; a small gold window."
+    },
+    {
+      "id": "swords_05",
+      "name": "Five of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A figure gathers three swords and looks over the shoulder at two figures walking away into the distance; two swords lie on the ground; white clouds torn by the wind."
+    },
+    {
+      "id": "swords_06",
+      "name": "Six of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A small boat crosses still dark water carrying a cloaked figure and a child; six slender swords stand upright in one row along the middle of the boat like masts; a pale far shore."
+    },
+    {
+      "id": "swords_07",
+      "name": "Seven of Swords",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure tiptoes away carrying five swords in their arms, looking back over the shoulder; two swords stay standing in the ground behind them; a small gold tent far away."
+    },
+    {
+      "id": "swords_08",
+      "name": "Eight of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A woman in a long dress stands blindfolded between eight slender swords stuck upright in the ground, four on her left and four on her right; a white ribbon is wound around her so loosely it could slip off."
+    },
+    {
+      "id": "swords_09",
+      "name": "Nine of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A woman sits up in bed with her face in her hands; on the dark wall behind her nine slender swords lie flat, one above another, evenly spaced like the rungs of a ladder; a white quilt with a pattern of small roses."
+    },
+    {
+      "id": "swords_10",
+      "name": "Ten of Swords",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A figure lies calmly on a dark shore, seen from far; behind the body ten slender swords stand upright in one evenly spaced row like a fence, none touching it; a thin gold line of dawn on the horizon."
+    },
+    {
+      "id": "swords_11",
+      "name": "Page of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A young page stands on a windy hill holding a sword upright, hair and cloak blown sideways; white feathers and small birds fly past in the wind."
+    },
+    {
+      "id": "swords_12",
+      "name": "Knight of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A knight rides fast through the wind with his sword raised; the horse is made of fine pale feathers that scatter behind it."
+    },
+    {
+      "id": "swords_13",
+      "name": "Queen of Swords",
+      "ground": "plum",
+      "accent": "white",
+      "sample": false,
+      "scene": "A queen sits in profile holding a sword upright in one hand and lifting the other hand open; a single white butterfly rests on her crown."
+    },
+    {
+      "id": "swords_14",
+      "name": "King of Swords",
+      "ground": "plum",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A king sits facing forward on a stone throne, holding a sword upright, still and just; small gold butterflies are carved into the throne."
+    },
+    {
+      "id": "pentacles_01",
+      "name": "Ace of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "Two open hands offer one large gold coin engraved with a five-pointed star, in front of a small arched gate of white roses."
+    },
+    {
+      "id": "pentacles_02",
+      "name": "Two of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A young figure juggles two gold coins joined by a thin ribbon in the shape of an infinity sign; far behind, two tiny ships ride tall pale waves."
+    },
+    {
+      "id": "pentacles_03",
+      "name": "Three of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A stone carver stands on a low bench working on a pale arch; two robed figures below hold up a plan; three gold coins are carved into the arch."
+    },
+    {
+      "id": "pentacles_04",
+      "name": "Four of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A seated figure holds one gold coin tightly against the chest, a second balanced on the crown, two more under the feet."
+    },
+    {
+      "id": "pentacles_05",
+      "name": "Five of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "Two figures walk through soft falling snow past a tall arched church window that glows softly; five gold coins are set into its pale glass."
+    },
+    {
+      "id": "pentacles_06",
+      "name": "Six of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A merchant holds a small balance scale with one gold coin in each pan; from his other hand four gold coins fall into the open hands of a kneeling figure."
+    },
+    {
+      "id": "pentacles_07",
+      "name": "Seven of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A gardener leans on a hoe looking at a green vine that bears seven gold coins like ripe fruit."
+    },
+    {
+      "id": "pentacles_08",
+      "name": "Eight of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A craftsman sits at a wooden bench carving a star into a gold coin; seven finished coins hang one below another on a post beside him."
+    },
+    {
+      "id": "pentacles_09",
+      "name": "Nine of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A woman stands in a garden of grapevines, a hooded falcon on her gloved hand; nine gold coins grow among the grapes like fruit."
+    },
+    {
+      "id": "pentacles_10",
+      "name": "Ten of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "An old man sits under a pale stone arch with two white dogs at his feet; ten gold coins hang along the curve of the arch like fruit on a tree."
+    },
+    {
+      "id": "pentacles_11",
+      "name": "Page of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A young page stands in a green field holding one gold coin up in front of the eyes, studying it closely."
+    },
+    {
+      "id": "pentacles_12",
+      "name": "Knight of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A knight sits still on a heavy dark horse at the edge of a ploughed field, holding one gold coin in his open hand."
+    },
+    {
+      "id": "pentacles_13",
+      "name": "Queen of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A queen sits in a garden of roses holding a gold coin in her lap; a small rabbit sits at her feet."
+    },
+    {
+      "id": "pentacles_14",
+      "name": "King of Pentacles",
+      "ground": "bone",
+      "accent": "gold",
+      "sample": false,
+      "scene": "A king sits on a throne carved with bulls, a gold coin on his knee; the grapevines embroidered on his robe turn into real vines with grapes."
+    }
+  ],
+  "suits": {
+    "cups": "Cups: magenta ground, water and doves. The cups are pale porcelain unless the accent is gold.",
+    "wands": "Wands: bone ground, living branches that sprout fresh leaves.",
+    "swords": "Swords: plum ground, air, wind and white feathers. Slender pale swords, never blood.",
+    "pentacles": "Pentacles: bone ground, gold coins engraved with a five-pointed star, gardens and vines."
+  }
 }

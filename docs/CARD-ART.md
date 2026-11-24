@@ -39,8 +39,9 @@ Cobalt, the second big colour in the references, is left out on purpose, to keep
 
 ## In the app (24 Nov 2026)
 
-- 36 cards have a painted face: the 22 majors and the 14 cups. The other 42 keep their line art until their paintings are made.
-- The minors are made in 5 batches of at most 12 (`runs/batch1.svrun` … `batch5.svrun` in the Hypit project `productions/engine/nine-of-cups-minors/`; its `hy.sh` runs a build). Batch 1 (cups) landed on 24 Nov 2026. Retakes are gathered for one small batch at the end: cups_06 (painted bands), maybe cups_05.
+- All 78 cards have a painted face.
+- The minors are made in 5 batches of at most 12 (`runs/batch1.svrun` … `batch5.svrun` in the Hypit project `productions/engine/nine-of-cups-minors/`; its `hy.sh` runs a build). All 5 batches landed on 24 Nov 2026; batch 5, made after the wording fix below, has no bands. The bands came from the layout's old "top eighth / bottom sixth" wording; it now asks only for generous empty space around the subject, the same flat tone from top to bottom.
+- Retakes (`runs/retake1.svrun`, 24 Nov 2026): cups_06, wands_03, wands_08, wands_14, pentacles_01, 02, 05 and 08 had painted bands (wands_08 also an extra figure, so its prompt drops the style's "one idealized figure"). All 8 retakes came out clean and are in; they are the `-2` lines in `art/build-cards.py`. Kept as they are, though weaker: cups_05 and swords_06 (reads as a devotional Madonna and child).
 - The faces are `client/art/cards/<id>.webp`, 600 × 1008, about 20 KB each. `python3 art/build-cards.py` makes them from the generated PNGs, which live in `art/` at the project root (not in `client/`, so they stay out of the iOS app). The chosen takes are listed at the top of the script.
 - `face()` in `client/app.js` uses the painting when the id is in `PAINTED`; the `.tcard.art` rules in `client/styles.css` add the fade, the light inner border and the ivory numeral and name.
 - Dumitru, 18 Nov 2026: take 1 of every major stays as it is. A take 2 is still prepared for 00, 01, 03, 04, 05, 07, 14, 15, 20 and 21 (`runs/take2.svrun` in the Hypit project), if we ever want it.

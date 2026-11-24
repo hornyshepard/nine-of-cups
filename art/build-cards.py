@@ -24,6 +24,15 @@ CHOSEN = {
     'major_17': 'samples/major_17-2',
     'cups_01': 'samples/cups_01-2',
     'cups_09': 'samples/cups_09',
+    # Retakes of 24 Nov 2026: take 1 had painted bands (wands_08 also an extra figure).
+    'cups_06': 'minors/cups_06-2',
+    'wands_03': 'minors/wands_03-2',
+    'wands_08': 'minors/wands_08-2',
+    'wands_14': 'minors/wands_14-2',
+    'pentacles_01': 'minors/pentacles_01-2',
+    'pentacles_02': 'minors/pentacles_02-2',
+    'pentacles_05': 'minors/pentacles_05-2',
+    'pentacles_08': 'minors/pentacles_08-2',
 }
 
 
