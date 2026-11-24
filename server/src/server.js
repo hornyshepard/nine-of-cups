@@ -6,6 +6,30 @@ import { BRAND_IDS } from './brands.js';
 import { isValidTimezone } from './days.js';
 
 const MAX_BODY = 16 * 1024;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+
+// New accounts per address. Each account gets free readings, and each reading is a call to
+// Claude, so accounts must not be free to make in bulk (audit of 17 Nov 2026: 200 in seconds).
+// Generous enough for a family or an office behind one address. In memory: a restart resets it.
+export function rateLimiter({ perMinute = 5, perHour = 30, now = Date.now } = {}) {
+  const hits = new Map();
+  return (key) => {
+    const t = now();
+    const recent = (hits.get(key) ?? []).filter((x) => t - x < HOUR);
+    const allowed = recent.filter((x) => t - x < MINUTE).length < perMinute && recent.length < perHour;
+    if (allowed) recent.push(t);
+    hits.set(key, recent);
+    if (hits.size > 10_000) for (const [k, v] of hits) if (!v.length || t - v.at(-1) >= HOUR) hits.delete(k);
+    return allowed;
+  };
+}
+
+// Behind a proxy (TRUST_PROXY=1) the address is the first one in X-Forwarded-For.
+function clientAddress(req, trustProxy) {
+  const forwarded = trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+  return forwarded || req.socket.remoteAddress || 'unknown';
+}
 
 const ROUTES = [
   ['POST', /^\/api\/users$/, 'createUser', { auth: false }],
@@ -115,16 +139,18 @@ async function serveStatic(root, path, res) {
   }
 }
 
-export function createHttpServer(app, { corsOrigin = '*', staticRoot = null } = {}) {
+export function createHttpServer(app, { corsOrigin = '*', staticRoot = null, trustProxy = false, accountLimit = {} } = {}) {
+  const allowAccount = rateLimiter(accountLimit);
+  const opts = { corsOrigin, staticRoot, trustProxy, allowAccount };
   // Nothing a request does may reject unhandled: Node stops the whole process on that.
-  return createServer((req, res) => handle(app, req, res, { corsOrigin, staticRoot }).catch((err) => {
+  return createServer((req, res) => handle(app, req, res, opts).catch((err) => {
     console.error(err);
     if (res.headersSent) res.end();
     else send(res, 500, { error: { code: 'server_error', message: 'Something went wrong.' } });
   }));
 }
 
-async function handle(app, req, res, { corsOrigin, staticRoot }) {
+async function handle(app, req, res, { corsOrigin, staticRoot, trustProxy, allowAccount }) {
   const reqPath = new URL(req.url, 'http://x').pathname;
   if (staticRoot && req.method === 'GET' && !reqPath.startsWith('/api/')) return serveStatic(staticRoot, reqPath, res);
 
@@ -144,6 +170,10 @@ async function handle(app, req, res, { corsOrigin, staticRoot }) {
     if (match.name === 'createUser') {
       const tz = req.headers['x-timezone'] || 'UTC';
       if (!isValidTimezone(tz)) throw new ApiError(400, 'invalid_input', 'X-Timezone is not a valid IANA time zone.');
+      if (!allowAccount(clientAddress(req, trustProxy))) {
+        res.setHeader('retry-after', '60');
+        throw new ApiError(429, 'rate_limited', 'Too many new accounts from this address. Try again later.');
+      }
       return send(res, 201, app.createUser(await readJson(req), { tz }));
     }
 
@@ -156,10 +186,13 @@ async function handle(app, req, res, { corsOrigin, staticRoot }) {
     if (match.name === 'stream') return stream(app, user, param, req, res);
     if (match.name === 'getReading') return send(res, 200, app.getReading(user, param));
 
+    // The zone the person is in, as the server keeps it (it changes at most once a day).
+    const sentTz = req.headers['x-timezone'];
+    const zone = () => (sentTz && isValidTimezone(sentTz) ? app.zoneFor(user, sentTz) : user.tz || 'UTC');
     const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'deleteMe', 'followUp', 'answerPrompt', 'getNotifications',
       'updateNotifications', 'addDevice', 'notificationOpened', 'devPlus'].includes(match.name)
-      ? { tz: req.headers['x-timezone'] || 'UTC' }
-      : context(req);
+      ? { tz: zone() }
+      : { ...context(req), tz: zone() };
     const body = req.method === 'GET' ? {} : await readJson(req);
     const result = {
       getMe: () => app.getMe(user, ctx),

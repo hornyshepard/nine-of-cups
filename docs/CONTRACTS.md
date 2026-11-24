@@ -7,7 +7,7 @@ These contracts match the screen list from the design chat (Ask → Draw → Rea
 ## Basics
 - Base path `/api`, JSON. A reading streams over Server-Sent Events (SSE).
 - Auth: an anonymous device user. `POST /api/users` returns a `token`. After that, every call sends `Authorization: Bearer <token>`.
-- Every call sends `X-Brand: nine_of_cups | bad_star | lull` and `X-Timezone: Europe/Bucharest`. "Today" is the user's local date, and a new day starts at 04:00 local time, not at midnight. A reading at 01:30 on 15 Nov still counts for 14 Nov. This rule applies to the daily limit, streaks, check-ins, the Bad Star calendar and the lull nights.
+- Every call sends `X-Brand: nine_of_cups | bad_star | lull` and `X-Timezone: Europe/Bucharest`. "Today" is the user's local date, and a new day starts at 04:00 local time, not at midnight. The server keeps the person's zone and takes a new one from `X-Timezone` at most once every 24 hours (so switching zones cannot open a second day); a daily reading is never given for a day before the last one. A reading at 01:30 on 15 Nov still counts for 14 Nov. This rule applies to the daily limit, streaks, check-ins, the Bad Star calendar and the lull nights.
 - Errors always look like this: `{ "error": { "code": "already_read_today", "message": "...", "reading_id": "r_..." } }`.
 
 | code | HTTP | the screen does |
@@ -17,7 +17,8 @@ These contracts match the screen list from the design chat (Ask → Draw → Rea
 | `already_read_today` | 409 | opens today's reading (`reading_id`) |
 | `draw_expired` | 410 | starts a new draw |
 | `not_found` | 404 | the reading or draw is gone, back to Ask |
-| `rate_limited` | 429 | "try again in a moment" (not sent yet, reserved) |
+| `rate_limited` | 429 | "try again in a moment": `POST /users` from one address, more than 5 a minute or 30 an hour (`Retry-After: 60`) |
+| `daily_limit` | 429 | shows the message: the reading budget is used (free: 2 planners in 24 hours; everyone: 10 new readings in 24 hours, follow-ups not counted) |
 | `server_error` | 500 | retry |
 
 - An `invalid_input` about one field also carries `field` (`situation`, `topic`, `slots`, `mood`, `landed`, `name`).
@@ -219,7 +220,7 @@ v1 still works unchanged: a draw without `mode` is the brand's old spread. Nine 
 
 - `spread.positions` is now a list of objects: `{ label, role, area?, segment? }`. `role` is one of `situation, obstacle, advice, past, outcome, theme, area, area_advice, segment`.
 - `spread.slots`: 9 for up to 3 cards, otherwise `picks × 2 + 2` (the client deals big spreads after one cut).
-- Limits: `question` and `open` share the one daily reading (`409 already_read_today`). A planner reading for a period can't be redrawn for an area until that period is over (`409 already_planned`, with `reading_id` and `until`). The planner doesn't use up the daily reading.
+- Limits: `question` and `open` share the one daily reading (`409 already_read_today`). A planner reading for a period can't be redrawn for an area until that period is over (`409 already_planned`, with `reading_id` and `until`). The planner doesn't use up the daily reading. Free: 2 planner readings in any 24 hours; everyone: 10 new readings in any 24 hours (`429 daily_limit`).
 - Cards come back with `role`, `area` and `segment` too. With `reversals: false` no card is reversed.
 
 ### Reading fields per mode
@@ -310,7 +311,7 @@ RevenueCat's webhook. `Authorization` must carry `BILLING_WEBHOOK_SECRET` (witho
 ### Notifications
 - `GET /api/me/notifications`, `PUT /api/me/notifications`: `{ daily: "HH:MM" | null, deep, planner, monthly, quiet: ["21:00", "08:00"], paused }`. Setting `daily` lifts an automatic pause.
 - `POST /api/devices` `{ platform: "ios" | "android" | "web", token }`. `POST /api/notifications/{id}/opened` when the person opens one.
-- The scheduler runs every minute (`NOTIFY=off` turns it off). One notification a day at most, all kinds together, never in quiet hours, in the person's time zone (saved from `X-Timezone` on `/today`):
+- The scheduler runs every minute (`NOTIFY=off` turns it off). One notification a day at most, all kinds together, never in quiet hours, in the person's time zone (kept from `X-Timezone`, changed at most once a day):
   - the daily reminder at the chosen time, only if the person hasn't read today (morning copy before 16:00, evening copy after);
   - after reading, at most once a week: "Want to go deeper on today's card?";
   - Sunday 18:00 when a week planner ends; the 1st at 09:00 for last month's readers ("November in cards is ready. December's reading is waiting too.");

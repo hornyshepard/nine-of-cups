@@ -27,11 +27,18 @@ Tests: `npm test` passes (64), with `server/test/appstore.test.js` for the new p
 5. **Push (2.1, 4.5.4, 5.1.1(iv)).** `requestPush` is not wired and the server only logs notifications. Today "Remind me" promises a reminder that never comes. Wire APNs before submitting, or hide the reminder ask and the Reminders section. When wired: the sheet before the system prompt should have one neutral button ("Continue"), not "Remind me" plus "Not now".
 6. **App icon (2.1, 2.3).** Still the placeholder (listed as not done in `docs/STATUS-PLUS-IOS.md`).
 
+## Fixed on 24 Nov 2026
+
+- **Release setup (blocker 3, code part).** `ios/config.release.js` and `npm run ios:release` (refuses until the HTTPS server, the pages and the email are filled, and `nativeDemo` is false). The Release build drops `NSAllowsLocalNetworking` and `NSLocalNetworkUsageDescription` from `Info.plist` (a build step in Xcode). Still needed from Dumitru: the server itself and the pages.
+- **Token in the Keychain.** `TokenStore` plugin in `ios/App/App/NineViewController.swift`; tried on the Simulator: after wiping the web view's storage, the app opened on Home with the same account.
+- **Fonts in the app.** `client/fonts/` (Latin and Latin Extended, OFL); no call to Google at start.
+- **App size.** The card paintings moved to `art/`; the app went from 63 MB to 6.5 MB.
+
 ## Risks to plan for
 
 - **4.3(b) saturated category.** Apple names fortune telling as a saturated category. Review notes should say what is different: every card read on its own for the person's own words, the neutral frame, the planner by area and period, the personal cards. Expect questions here.
-- **The token lives in `localStorage` (1.6).** iOS can clear a WebView's storage under pressure, and then the person loses their account. Move the token to the Keychain (Capacitor Preferences or a secure-storage plugin).
-- **Google Fonts load at runtime.** Each launch calls Google (the person's IP address) and the fonts fail offline. Bundle the two fonts in `client/`.
+- ~~**The token lives in `localStorage` (1.6).**~~ Fixed 24 Nov. iOS can clear a WebView's storage under pressure, and then the person loses their account. Move the token to the Keychain (Capacitor Preferences or a secure-storage plugin).
+- ~~**Google Fonts load at runtime.**~~ Fixed 24 Nov. Each launch calls Google (the person's IP address) and the fonts fail offline. Bundle the two fonts in `client/`.
 - **Reports need a person.** `reading_reported` events must be read, ideally within a day; there is no admin screen yet.
 - **iPad.** The layout is a phone-width column in the middle of the screen. It works; it is not built for iPad.
 

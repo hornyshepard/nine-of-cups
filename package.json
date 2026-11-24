@@ -11,7 +11,8 @@
     "demo": "DEMO=1 npm start --prefix server",
     "test": "npm test --prefix server",
     "ios": "cap sync ios && cap open ios",
-    "ios:sync": "cap sync ios"
+    "ios:sync": "cap sync ios",
+    "ios:release": "node scripts/ios-release.mjs"
   },
   "dependencies": {
     "@capacitor/core": "8.6.2",

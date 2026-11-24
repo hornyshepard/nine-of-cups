@@ -1,9 +1,12 @@
 """Make the web card faces (client/art/cards/<id>.webp) from the generated paintings.
 
-Run from anywhere: python3 client/art/build-cards.py
+The paintings live here, in art/ at the project root, not in client/: everything in client/
+goes into the iOS app, and the PNGs are about 6 MB each. Only the WebP faces ship.
+
+Run from anywhere: python3 art/build-cards.py
 Needs Pillow with WebP. See docs/CARD-ART.md.
 
-For each card it takes the chosen take below, or else majors/<id>.png, crops the 2:3 painting
+For each card it takes the chosen take below, or else majors/<id>.png or minors/<id>.png, crops the 2:3 painting
 to the card's 5:8.4 from the middle (the top and bottom stay, the numeral and name sit there),
 and saves a 600 x 1008 WebP.
 """
@@ -11,7 +14,7 @@ from pathlib import Path
 from PIL import Image
 
 ART = Path(__file__).resolve().parent
-OUT = ART / 'cards'
+OUT = ART.parent / 'client' / 'art' / 'cards'
 
 # The chosen take where it is not majors/<id>.png. Change a line here when a better take lands.
 CHOSEN = {
@@ -25,7 +28,7 @@ CHOSEN = {
 
 
 def sources():
-    found = {p.stem: p for p in (ART / 'majors').glob('*.png') if '-' not in p.stem}
+    found = {p.stem: p for d in ('majors', 'minors') for p in (ART / d).glob('*.png') if '-' not in p.stem}
     found.update({card: ART / f'{take}.png' for card, take in CHOSEN.items()})
     return dict(sorted(found.items()))
 
@@ -48,4 +51,4 @@ if __name__ == '__main__':
         size = build(card, src)
         total += size
         print(f'{card:10} {src.relative_to(ART)}  {size // 1024} KB')
-    print(f'{total // 1024} KB in {OUT.relative_to(ART.parent.parent)}')
+    print(f'{total // 1024} KB in {OUT.relative_to(ART.parent)}')

@@ -23,6 +23,10 @@ export class ApiError extends Error {
 
 const DRAW_TTL_MS = 30 * 60_000;
 const MAX_FOLLOWUPS = 3;
+const DAY_MS = 86_400_000;
+// New readings (follow-ups not counted) one person can start in any 24 hours, Plus included.
+const READINGS_PER_DAY = 10;
+const TZ_CHANGE_MS = DAY_MS;
 const id = (prefix) => `${prefix}_${randomBytes(9).toString('base64url')}`;
 
 // The core of the API, without HTTP. `now` and `random` are injectable for tests.
@@ -143,13 +147,27 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     }
     const user = { id: id('u'), token: randomBytes(24).toString('base64url') };
     // Reversals start off: many readers skip them, and onboarding asks.
-    q('INSERT INTO users (id, token, name, created_at, joined_day, reversals) VALUES (?, ?, ?, ?, ?, 0)')
-      .run(user.id, user.token, name.trim(), now(), appDay(now(), tz));
+    q('INSERT INTO users (id, token, name, created_at, joined_day, reversals, tz, tz_set_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
+      .run(user.id, user.token, name.trim(), now(), appDay(now(), tz), tz, now());
     return { user_id: user.id, token: user.token };
   }
 
   function userByToken(token) {
     return token ? q('SELECT * FROM users WHERE token = ?').get(token) : undefined;
+  }
+
+  // The person's time zone decides which day it is. It is kept on the person and changes at most
+  // once a day: otherwise switching X-Timezone between far zones gives two daily readings in one
+  // day (audit of 17 Nov 2026). Someone who really travels gets the new zone within a day.
+  function zoneFor(user, tz) {
+    if (user.tz === tz) return tz;
+    if (!user.tz || now() - (user.tz_set_at ?? 0) >= TZ_CHANGE_MS) {
+      q('UPDATE users SET tz = ?, tz_set_at = ? WHERE id = ?').run(tz, now(), user.id);
+      user.tz = tz;
+      user.tz_set_at = now();
+      return tz;
+    }
+    return user.tz;
   }
 
   // ---------- profile (onboarding) ----------
@@ -236,7 +254,6 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   function today(user, { brand, tz }) {
     const day = appDay(now(), tz);
-    if (user.tz !== tz) q('UPDATE users SET tz = ? WHERE id = ?').run(tz, user.id); // the scheduler sends in the person's zone
     const readings = readingsOf(user, brand);
     const todays = readings.find((r) => r.day === day && !r.demo && isDaily(r));
     let pending = null;
@@ -281,20 +298,34 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   // One daily reading (a question or no question) per day. A planner reading
   // for an area and a period cannot be redrawn until that period is over.
+  // Every reading costs a call to Claude, so on top of the rules above there is a budget per
+  // person over the last 24 hours (not per calendar day, so time zones cannot stretch it).
   function assertCanRead(user, brand, tz, isDemo, mode = null, period = null, areas = []) {
     if (isDemo) return;
     const day = appDay(now(), tz);
     const readings = readingsOf(user, brand).filter((r) => !r.demo);
+    const lastDay = q("SELECT COUNT(*) AS n FROM readings WHERE user_id = ? AND demo = 0 AND (mode IS NULL OR mode != 'followup') AND created_at > ?")
+      .get(user.id, now() - DAY_MS).n;
+    if (lastDay >= READINGS_PER_DAY) throw dailyLimit();
     if (mode !== 'planner') {
       const existing = readings.find((r) => r.day === day && isDaily(r));
       if (existing) throw new ApiError(409, 'already_read_today', 'You already had your reading today.', { reading_id: existing.id });
+      // Days only move forward: a zone change cannot reopen a day before the last daily reading.
+      const latest = readings.findLast(isDaily);
+      if (latest && latest.day > day) throw new ApiError(409, 'already_read_today', 'You already had your reading today.', { reading_id: latest.id });
       return;
     }
     const plan = activePlans(readings, day).find((p) => p.period === period && p.areas.some((a) => areas.includes(a)));
     if (plan) {
       throw new ApiError(409, 'already_planned', `You already read ${PERIODS[period].label} for ${plan.areas.join(', ')}. It runs until ${plan.until}.`, { reading_id: plan.reading_id, until: plan.until });
     }
+    if (!plusNow(user.id)) {
+      const plans = readings.filter((r) => r.mode === 'planner' && now() - r.created_at < DAY_MS).length;
+      if (plans >= FREE_LIMITS.planners_per_day) throw dailyLimit();
+    }
   }
+
+  const dailyLimit = () => new ApiError(429, 'daily_limit', "That's all the readings for today. The cards will be here tomorrow.");
 
   function validText(value, field, { required }) {
     if (value === undefined || value === null || value === '') {
@@ -884,7 +915,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   const offerFor = (user, brand) => activeOffer(promptHistory(user, brand), now(), isPlus(user, now()));
 
   return {
-    createUser, userByToken, getMe, updateMe, deleteMe, today, checkin, createDraw, pick, subscribe, getReading,
+    createUser, userByToken, zoneFor, getMe, updateMe, deleteMe, today, checkin, createDraw, pick, subscribe, getReading,
     acceptDo, setMood, progress, followUp,
     answerPrompt, getNotifications, updateNotifications, addDevice, notificationOpened,
     plusInfo, billingWebhook, devPlus, trackEvent, history, recap, offerFor,

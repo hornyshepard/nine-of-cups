@@ -133,6 +133,8 @@ const ADDED = [
   ['users', 'notif_offers', 'INTEGER NOT NULL DEFAULT 0'],
   ['users', 'ai_consent_at', 'INTEGER'],
   ['users', 'ai_declined', 'INTEGER NOT NULL DEFAULT 0'],
+  // Audit of 17 Nov 2026: the time zone changes at most once a day.
+  ['users', 'tz_set_at', 'INTEGER'],
 ];
 
 export function openDb(path = ':memory:') {

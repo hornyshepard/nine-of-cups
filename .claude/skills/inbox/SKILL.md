@@ -23,7 +23,7 @@ One message can hold several items. File each one on its own.
 |---|---|---|
 | Competitor or market research, other apps, reports, sources, links about them | `research/<topic>/` | `research/block-blast/REPORT.md` |
 | Specs, API, design decisions, how Nine of Cups works or should work | `docs/` | `docs/CONTRACTS.md`, `docs/DESIGN-NOTES.md` |
-| Images, art samples, art prompts | `client/art/<set>/` | `client/art/samples/major_02.png` |
+| Images, art samples, art prompts | `art/<set>/` (not `client/`: it ships in the iOS app) | `art/samples/major_02.png` |
 | Free ideas, thoughts, feature wishes, notes | `ideas/` | `ideas/2026-11-16-shared-readings.md` |
 | Not clear what it is or where it goes | `inbox/` | `inbox/2026-11-16-unclear.md` |
 

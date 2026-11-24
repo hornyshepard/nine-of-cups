@@ -37,6 +37,27 @@
     del: (k) => { try { localStorage.removeItem(k); } catch { /* private mode */ } },
   };
   let token = store.get(TOKEN_KEY);
+  // Inside the phone app the token also lives in the Keychain (ios/App/App/NineViewController.swift):
+  // it is the person's only identity, and iOS can clear a web view's localStorage when space runs low.
+  // A call to a plugin the app lacks never answers, so every read gives up after 2 seconds.
+  const keychain = NATIVE && window.Capacitor?.nativePromise ? {
+    get: () => Promise.race([
+      window.Capacitor.nativePromise('TokenStore', 'get', { key: TOKEN_KEY }).then((r) => r?.value || null),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('no TokenStore')), 2000)),
+    ]),
+    set: (value) => window.Capacitor.nativePromise('TokenStore', 'set', { key: TOKEN_KEY, value }),
+    del: () => window.Capacitor.nativePromise('TokenStore', 'remove', { key: TOKEN_KEY }),
+  } : null;
+  const saveToken = (value) => { token = value; store.set(TOKEN_KEY, value); keychain?.set(value).catch(() => {}); };
+  const dropToken = () => { token = null; store.del(TOKEN_KEY); keychain?.del().catch(() => {}); };
+  // At start: the Keychain wins. A token only in localStorage (an install from before the Keychain) moves there.
+  async function loadToken() {
+    if (!keychain) return;
+    try {
+      const kept = await keychain.get();
+      if (kept) { token = kept; store.set(TOKEN_KEY, kept); } else if (token) await keychain.set(token);
+    } catch { /* an older app without the plugin: localStorage only */ }
+  }
 
   /* ---------- effects (fx.js, Paper Shaders) ---------- */
   // Each call is a no-op without WebGL; reduced motion keeps only the still card back.
@@ -73,7 +94,7 @@
     const data = await res.json().catch(() => null);
     if (!res.ok) {
       const err = new ApiErr(res.status, data);
-      if (err.code === 'unauthorized') { token = null; store.del(TOKEN_KEY); }
+      if (err.code === 'unauthorized') dropToken();
       throw err;
     }
     return data;
@@ -206,8 +227,8 @@
     return c ? art(c.suit === 'major' ? MAJOR_ICON[c.number] : SUIT_ICON[c.suit]) : '';
   };
 
-  // Painted faces (docs/CARD-ART.md): all majors so far, plus two cups. The others keep their line art.
-  const PAINTED = new Set([...MAJORS.map((_, i) => `major_${String(i).padStart(2, '0')}`), 'cups_01', 'cups_09']);
+  // Painted faces (docs/CARD-ART.md): the majors and the cups so far. The others keep their line art.
+  const PAINTED = new Set(DECK.filter((c) => c.suit === 'major' || c.suit === 'cups').map((c) => c.id));
 
   // `card` is a server Card ({id, reversed, ...}) or just an id.
   function face(card) {
@@ -270,6 +291,7 @@
   function errorCopy(e) {
     if (e.code === 'offline') return "Can't reach the deck. Check your connection, then try again.";
     if (e.code === 'rate_limited') return 'Too many tries at once. Try again in a moment.';
+    if (e.code === 'daily_limit') return "That's all the readings for today. The cards will be here tomorrow.";
     if (e.code === 'invalid_input') return e.message;
     return 'Something went wrong on our side. Try again.';
   }
@@ -588,8 +610,7 @@
       return;
     }
     const r = await api('POST', '/users', { name: onb.name });
-    token = r.token;
-    store.set(TOKEN_KEY, token);
+    saveToken(r.token);
   }
 
   function openOnboarding(step = 0) {
@@ -1181,8 +1202,7 @@
     $('#delGo').onclick = async () => {
       $('#delGo').disabled = true;
       try { await api('DELETE', '/me'); } catch (e) { $('#delGo').disabled = false; $('#delErr').textContent = errorCopy(e); return; }
-      token = null;
-      store.del(TOKEN_KEY);
+      dropToken();
       me = null;
       Object.assign(onb, { step: 0, name: '', birth: '', areas: [], tone: 'gentle', reversals: false, profile: null });
       Object.assign(draft, { question: '', topic: null, areas: null, note: '' });
@@ -1411,5 +1431,5 @@
     qs.delete('r');
     history.replaceState(null, '', `${location.pathname}${qs.toString() ? `?${qs}` : ''}`);
   }
-  if (token && linked) openReading(linked); else openHome();
+  loadToken().finally(() => { if (token && linked) openReading(linked); else openHome(); });
 })();

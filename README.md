@@ -16,6 +16,7 @@ npm run demo                         # http://localhost:8880/?demo=1
 
 - `npm start` runs without demo mode: one daily reading.
 - `npm test` runs the server tests. They use a fake Claude, so they cost nothing.
+- Behind a proxy, set `TRUST_PROXY=1` so the limit on new accounts per address sees the real address.
 - Without a key, readings are built from the card meanings.
 
 ## How a reading works
@@ -39,5 +40,8 @@ npm run ios                       # copies client/ into the app and opens Xcode
 - The app talks to the server named in `client/config.js` (`nativeApi`). The Simulator reaches the Mac at `localhost`; a real iPhone needs the Mac's address on the same Wi-Fi, and the server running.
 - `nativeDemo: true` uses the demo server's stand-in store, so Plus can be tried without App Store accounts. Run the server with `DEMO=1`.
 - After any change in `client/`, run `npm run ios:sync` (or `npm run ios`).
+- For the App Store: fill `ios/config.release.js` (HTTPS server, privacy and terms pages, support email), run `npm run ios:release`, then Product → Archive in Xcode. The script refuses to run while a field is empty. The Release build also drops the local network exceptions from `Info.plist`. `npm run ios:sync` puts the test setup back.
+- The account token is kept in the Keychain (`ios/App/App/NineViewController.swift`), so it survives iOS clearing the web view's storage.
+- Everything in `client/` ships in the app. The card paintings live in `art/` at the root; only the WebP faces in `client/art/cards/` go in.
 - Not wired yet: real purchases (RevenueCat), push (APNs) and the native review prompt. The client calls `window.NineStore.purchase / restore / requestPush / requestReview` when they exist.
 

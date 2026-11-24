@@ -22,7 +22,7 @@ if (process.env.NOTIFY !== 'off') {
   setInterval(() => notifier.tick().catch((err) => console.error('notifier failed', err)), 60_000).unref();
 }
 
-createHttpServer(app, { corsOrigin: process.env.CORS_ORIGIN || '*', staticRoot }).listen(port, () => {
+createHttpServer(app, { corsOrigin: process.env.CORS_ORIGIN || '*', staticRoot, trustProxy: process.env.TRUST_PROXY === '1' }).listen(port, () => {
   console.log(`tarot api on http://localhost:${port}/api (demo ${process.env.DEMO === '1' ? 'on' : 'off'})`);
   if (staticRoot) console.log(`app on http://localhost:${port}/ (from ${staticRoot})`);
 });
