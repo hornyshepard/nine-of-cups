@@ -96,6 +96,9 @@ test('a question about danger gets help from a person, not the cards', () => {
   }
   assert.equal(isCrisis('Should I cut my hair short?'), false);
   assert.equal(isCrisis('Will this project kill my weekend?'), false);
+  for (const q of ['I keep cutting myself', 'I have been starving myself', 'thinking of taking pills tonight', 'should I overdose', "I don't want to be here anymore"]) {
+    assert.equal(isCrisis(q), true, q);
+  }
 });
 
 test('the pregen checks reject a certain prediction, another card or a long piece', () => {

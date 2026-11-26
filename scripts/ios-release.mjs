@@ -13,7 +13,8 @@ vm.runInNewContext(source, sandbox);
 const cfg = sandbox.window.NINE_CONFIG ?? {};
 
 const problems = [];
-if (!/^https:\/\/[^/]+/.test(cfg.nativeApi ?? '')) problems.push('nativeApi must be the production server, starting with https://');
+// local: true runs the server's code inside the app (client/localapi.js), so no server address is needed.
+if (cfg.local !== true && !/^https:\/\/[^/]+/.test(cfg.nativeApi ?? '')) problems.push('nativeApi must be the production server, starting with https://, or local must be true');
 if (cfg.nativeDemo !== false) problems.push('nativeDemo must be false');
 for (const key of ['privacyUrl', 'termsUrl']) if (!/^https:\/\//.test(cfg[key] ?? '')) problems.push(`${key} must be a public https:// page`);
 if (!/^[^@\s]+@[^@\s]+$/.test(cfg.supportEmail ?? '')) problems.push('supportEmail must be an email address');
@@ -30,6 +31,7 @@ if (problems.length) {
   process.exit(1);
 }
 
+execFileSync('node', [`${root}scripts/build-local.mjs`], { cwd: root, stdio: 'inherit' });
 execFileSync('npx', ['cap', 'copy', 'ios'], { cwd: root, stdio: 'inherit' });
 writeFileSync(`${root}ios/App/App/public/config.js`, source);
 // Files for us, not for the app (audit 25 Nov 2026): the effects lab and the client's notes.

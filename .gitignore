@@ -16,3 +16,6 @@ research/**/apk-extract/*.apkm
 # the app uses client/art/cards/*.webp
 art/*/*.png
 client/art/*/*.png
+
+# Made by scripts/build-local.mjs from server/src, server/texts and sql.js
+client/local/

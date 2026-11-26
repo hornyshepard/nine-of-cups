@@ -2,9 +2,11 @@
 // client/config.js (which stays the test setup: the Mac's server and the demo store).
 // It refuses to run until every field below is filled.
 window.NINE_CONFIG = {
-  nativeApi: '', // the production server, https://…
+  // The server's code runs inside the app (client/localapi.js): no server, nothing leaves the phone.
+  local: true,
+  nativeApi: '', // only used with local: false
   nativeDemo: false, // never true here: the demo store gives Plus for free
-  privacyUrl: '', // a public page that names Anthropic and says how to delete the account
+  privacyUrl: '', // client/privacy.html, put on a public https:// address
   termsUrl: '',
   supportEmail: '',
   // The first version has no purchases and no push (audit 25 Nov 2026): Plus is not offered,

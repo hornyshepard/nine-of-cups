@@ -16,6 +16,9 @@
   const CFG = window.NINE_CONFIG ?? {};
   // What this build offers. The first App Store version turns both off (ios/config.release.js):
   // it has no purchases and no push yet, so nothing in it may sell Plus or promise a reminder.
+  // `local: true`: the server's own code runs inside the phone app (localapi.js, from server/src),
+  // so the app needs no server at all. The web page keeps talking to its server.
+  const LOCAL = NATIVE && CFG.local && !localApi ? import('./localapi.js') : null;
   const SELL_PLUS = CFG.plus !== false;
   const REMINDERS = CFG.reminders !== false;
   // On the web the page comes from the app's own server, so the API is on the same address.
@@ -104,6 +107,21 @@
   }
 
   async function api(method, path, body) {
+    if (LOCAL) {
+      let r;
+      try {
+        r = await (await LOCAL).request(method, path, headers(), body);
+      } catch (e) {
+        console.error(e);
+        throw new ApiErr(0, { error: { code: 'offline', message: "Can't open the deck right now." } });
+      }
+      if (r.status >= 400) {
+        const err = new ApiErr(r.status, r.data);
+        if (err.code === 'unauthorized') dropToken();
+        throw err;
+      }
+      return r.data;
+    }
     let res;
     try {
       res = await fetch(API + path, { method, headers: headers(), body: body ? JSON.stringify(body) : undefined });
@@ -137,6 +155,14 @@
   // The stream needs the Authorization header, so it is read with fetch, not EventSource.
   // On a dropped connection it reconnects with Last-Event-ID and the server replays the rest.
   async function streamReading(id, onEvent, signal) {
+    if (LOCAL) {
+      try {
+        await (await LOCAL).stream(token, id, 0, (ev) => { if (!signal?.aborted) onEvent(ev.event, ev.data); });
+      } catch (e) {
+        throw new ApiErr(e?.status || 0, e?.data ?? { error: { code: 'offline', message: 'The reading stopped coming through.' } });
+      }
+      return;
+    }
     let lastId = 0;
     for (let attempt = 1; attempt <= 4; attempt++) {
       try {
@@ -1046,7 +1072,7 @@
       <p class="note" id="status" style="margin-top:14px"></p>
       <button class="link sm" id="rReport" style="justify-self:center;margin-top:6px">Something off in this reading?</button>`;
     $('#rHome').onclick = openHome;
-    $('#rReport').onclick = () => reportReading(r.id);
+    $('#rReport').onclick = () => reportReading(r);
     if ($('#rFlow')) coverflow($('#rFlow'));
     $$('.strip > div', views.read).forEach((d) => { d.style.position = 'relative'; });
   }
@@ -1226,7 +1252,21 @@
   }
 
   // A reading that reads wrong can be sent to us, so a bad pre-written text gets fixed. Reports land in the events table (reading_reported).
-  function reportReading(id) {
+  // With the server inside the app (LOCAL) nothing reaches us, so the report is an email the person sends:
+  // the cards, the topic and the mode, never the question.
+  function reportReading(r) {
+    if (LOCAL) {
+      const cards = (r.cards ?? []).map((c) => `${c.id}${c.reversed ? ' reversed' : ''}`).join(', ');
+      const body = `Reading ${r.id}\nMode: ${r.mode ?? '-'}, topic: ${r.topic ?? '-'}\nCards: ${cards}\n\nWhat was wrong:\n`;
+      const href = CFG.supportEmail ? `mailto:${CFG.supportEmail}?subject=${encodeURIComponent('Something off in a reading')}&body=${encodeURIComponent(body)}` : '';
+      openSheet(`<button class="x" data-close aria-label="Close">✕</button>
+        <h2 class="h2">Something <em>wrong</em> here?</h2>
+        <p class="small">If a line in this reading is hurtful, unsafe or makes no sense, write to us. The email lists the cards, not your question, and we fix the text in the next version.</p>
+        ${href ? `<a class="pill wide" href="${esc(href)}" style="text-align:center">Write to us</a>` : '<p class="small">No contact address is set in this build.</p>'}
+        <button class="link" data-close style="justify-self:center">Cancel</button>`);
+      return;
+    }
+    const id = r.id;
     openSheet(`<button class="x" data-close aria-label="Close">✕</button>
       <h2 class="h2">Something <em>wrong</em> here?</h2>
       <p class="small">If a line in this reading is hurtful, unsafe or makes no sense, tell us. We read every report and fix the text.</p>
