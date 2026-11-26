@@ -3,7 +3,6 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openDb } from './db.js';
 import { createApp } from './app.js';
-import { createClaude } from './claude.js';
 import { createHttpServer, demoProblem } from './server.js';
 import { createNotifier } from './notify.js';
 import { BRAND_IDS } from './brands.js';
@@ -19,9 +18,8 @@ const port = Number(process.env.PORT) || 8880;
 const dbPath = process.env.TAROT_DB || fileURLToPath(new URL('../data/tarot.db', import.meta.url));
 mkdirSync(dirname(dbPath), { recursive: true }); // a fresh checkout or a new host has no data/ yet
 const db = openDb(dbPath);
-// A cut-off for the whole server: past this many output tokens in 24 hours, readings use the card meanings.
-const dailyOutputTokens = Number(process.env.DAILY_OUTPUT_TOKENS ?? 300_000) || null;
-const app = createApp({ db, claude: createClaude(), demo: process.env.DEMO === '1', dailyOutputTokens });
+// Readings are put together from texts/<tone>.json (written once by scripts/pregen.js); no AI is called.
+const app = createApp({ db, demo: process.env.DEMO === '1' });
 
 // The client, served at /. TAROT_CLIENT=off serves the API only.
 const client = process.env.TAROT_CLIENT ?? fileURLToPath(new URL('../../client', import.meta.url));

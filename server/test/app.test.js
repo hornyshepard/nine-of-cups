@@ -1,17 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/app.js';
-import { fakeClaude, setup, readOnce, seq, TZ } from './helpers.js';
-
-const NINE = 'TITLE: The cup is full\nCARD_1: a\nCARD_2: b\nCARD_3: c\nREADING: d e f\nDO: Call her.';
-const STAR = 'TITLE: Not today, darling\nCARD_1: a\nREADING: b\nDO: c\nHOUR: 4:44 pm';
-const LULL = 'TITLE: The slow tide\nCARD_1: a\nREADING: one\ntwo\nthree\nASK: What can wait?';
+import { setup, readOnce, seq, TZ } from './helpers.js';
 
 const ctx = (brand) => ({ brand, tz: TZ });
 const expectError = (fn, code) => assert.throws(fn, (e) => e instanceof ApiError && e.code === code);
 
 test('Ask → Draw → Reading, then the daily limit', async () => {
-  const { app, user } = setup({ claude: fakeClaude({ text: NINE }) });
+  const { app, user } = setup();
   const t0 = app.today(user, ctx('nine_of_cups'));
   assert.equal(t0.readings_left, 1);
   assert.equal(t0.day_number, 1);
@@ -30,7 +26,7 @@ test('Ask → Draw → Reading, then the daily limit', async () => {
   await app.settled(picked.reading_id);
   const r = app.getReading(user, picked.reading_id);
   assert.equal(r.status, 'complete');
-  assert.equal(r.fields.DO, 'Call her.');
+  assert.equal(r.fields.DO, `do|${r.cards[2].id}|${r.cards[2].reversed ? 'rev' : 'up'}|general|gentle`); // the third card, "what to do", leads
 
   const t1 = app.today(user, ctx('nine_of_cups'));
   assert.equal(t1.readings_left, 0);
@@ -42,14 +38,14 @@ test('Ask → Draw → Reading, then the daily limit', async () => {
 });
 
 test('the stream replays from Last-Event-ID and ends with done', async () => {
-  const { app, user } = setup({ claude: fakeClaude({ text: STAR }) });
+  const { app, user } = setup();
   const { picked } = await readOnce(app, user, 'bad_star');
   const all = [];
   const sub = app.subscribe(user, picked.reading_id, 0, (ev) => all.push(ev));
   assert.ok(sub.finished);
   assert.equal(all.at(-1).event, 'done');
   assert.equal(all.at(-1).data.status, 'complete');
-  assert.equal(all.at(-1).data.reading.fields.TITLE, 'Not today, darling');
+  assert.match(all.at(-1).data.reading.fields.TITLE, /^title\|/);
   assert.deepEqual(all.map((e) => e.seq), all.map((_, i) => i + 1));
 
   const rest = [];
@@ -74,11 +70,11 @@ test('a draw expires after 30 minutes', () => {
 });
 
 test('demo readings skip the limit only when the server allows it', async () => {
-  const off = setup({ claude: fakeClaude({ text: LULL }) });
+  const off = setup();
   await readOnce(off.app, off.user, 'lull');
   expectError(() => off.app.createDraw(off.user, { situation: 'again' }, { ...ctx('lull'), demo: true }), 'already_read_today');
 
-  const on = setup({ claude: fakeClaude({ text: LULL }), demo: true });
+  const on = setup({ demo: true });
   await readOnce(on.app, on.user, 'lull');
   const again = await readOnce(on.app, on.user, 'lull', { demo: true });
   assert.equal(again.reading.status, 'complete');
@@ -86,7 +82,7 @@ test('demo readings skip the limit only when the server allows it', async () => 
 });
 
 test('a reading at 01:30 counts for the day before', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: LULL }) });
+  const { app, user, now } = setup();
   await readOnce(app, user, 'lull'); // 14 Nov, 12:00
   now.set('2026-11-14T23:30:00Z'); // 15 Nov, 01:30 local
   expectError(() => app.createDraw(user, { situation: 'again' }, ctx('lull')), 'already_read_today');
@@ -97,7 +93,7 @@ test('a reading at 01:30 counts for the day before', async () => {
 });
 
 test('Nine of Cups progress: all 78 cards, ranks, wishes, streak', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: NINE }) });
+  const { app, user, now } = setup();
   const { reading } = await readOnce(app, user, 'nine_of_cups');
   const done = app.acceptDo(user, reading.id);
   assert.deepEqual(done.unlocks.map((u) => [u.type, u.wishes_done]), [['wish_done', 1]]);
@@ -122,7 +118,7 @@ test('Nine of Cups: rank_up when 20 cards are seen', async () => {
   // shrinks by one after each pick), never reversed. 7 readings = 21 cards.
   const values = [];
   for (let d = 0; d < 7; d++) for (let k = 0; k < 3; k++) values.push((3 * d + 0.5) / (78 - k), 0.9);
-  const { app, user, now } = setup({ claude: fakeClaude({ text: NINE }), random: seq(values) });
+  const { app, user, now } = setup({ random: seq(values) });
   const ups = [];
   for (let i = 0; i < 7; i++) {
     const { picked } = await readOnce(app, user, 'nine_of_cups');
@@ -134,7 +130,7 @@ test('Nine of Cups: rank_up when 20 cards are seen', async () => {
 });
 
 test('two skipped days break the streak (not in lull)', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: STAR }) });
+  const { app, user, now } = setup();
   await readOnce(app, user, 'bad_star');
   now.days(1);
   await readOnce(app, user, 'bad_star');
@@ -145,7 +141,7 @@ test('two skipped days break the streak (not in lull)', async () => {
 });
 
 test('one skipped day uses the weekly pause; a second within 7 days breaks it', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: STAR }) });
+  const { app, user, now } = setup();
   await readOnce(app, user, 'bad_star');
   now.days(1);
   await readOnce(app, user, 'bad_star');
@@ -165,27 +161,27 @@ test('one skipped day uses the weekly pause; a second within 7 days breaks it', 
 
 test('Bad Star: check-in, hit rate, calendar, history', async () => {
   // A fixed card (the Fool, upright), so no card-based title can join in.
-  const { app, user, now } = setup({ claude: fakeClaude({ text: STAR }), random: seq([0, 0.9]) });
+  const { app, user, now } = setup({ random: seq([0, 0.9]) });
   const { reading } = await readOnce(app, user, 'bad_star');
   expectError(() => app.checkin(user, { reading_id: reading.id, landed: true }, ctx('bad_star')), 'invalid_input');
   now.days(1);
   const t = app.today(user, ctx('bad_star'));
   assert.equal(t.day_number, 2);
-  assert.deepEqual(t.pending_checkin, { reading_id: reading.id, date: '2026-11-14', title: 'Not today, darling' });
+  assert.deepEqual(t.pending_checkin, { reading_id: reading.id, date: '2026-11-14', title: reading.fields.TITLE });
   const c = app.checkin(user, { reading_id: reading.id, landed: true }, ctx('bad_star'));
   assert.deepEqual(c.hit_rate, { landed: 1, total: 1 });
   assert.equal(app.today(user, ctx('bad_star')).pending_checkin, null);
   now.days(1);
   const p = app.progress(user, ctx('bad_star'));
   assert.deepEqual(p.calendar.map((d) => d.result), ['landed', 'none', 'none']);
-  assert.equal(p.history[0].verdict, 'Not today, darling');
+  assert.equal(p.history[0].verdict, reading.fields.TITLE);
   assert.equal(p.history[0].landed, true);
   assert.deepEqual(p.titles.map((x) => x.id), ['first']);
 });
 
 test('Bad Star titles: believer, skeptic, stubborn, oracle, honest', async () => {
   // Card choice is fixed to the Fool, upright, so no card-based titles fire.
-  const { app, user, now } = setup({ claude: fakeClaude({ text: STAR }), random: seq([0, 0.9]) });
+  const { app, user, now } = setup({ random: seq([0, 0.9]) });
   const ids = [];
   const answers = [false, false, false, false, true, true, true, true, true, true, true, true, true, true];
   for (let i = 0; i < answers.length + 1; i++) {
@@ -213,14 +209,14 @@ test('Bad Star titles from cards and hours', async () => {
   // major_17 = index 17 of the deck; random() * 78 → 17 when random = 17.5/78.
   const star = 17.5 / 78;
   const tower = 16.5 / 78;
-  const { app, user, now } = setup({ claude: fakeClaude({ text: STAR }), random: seq([tower, 0.9, star, 0.1]) });
+  const { app, user, now } = setup({ random: seq([tower, 0.9, star, 0.1]) });
   await readOnce(app, user, 'bad_star'); // The Tower, upright
   now.days(1);
   const { picked } = await readOnce(app, user, 'bad_star'); // The Star, reversed
   const got = picked.unlocks.filter((u) => u.type === 'title_earned').map((u) => u.title.id);
   assert.deepEqual(got.sort(), ['chosen', 'survivor']);
 
-  const owl = setup({ claude: fakeClaude({ text: STAR }) });
+  const owl = setup();
   owl.now.set('2026-11-14T23:00:00Z'); // 01:00 local
   let last;
   for (let i = 0; i < 5; i++) { last = await readOnce(owl.app, owl.user, 'bad_star'); owl.now.days(1); }
@@ -228,14 +224,14 @@ test('Bad Star titles from cards and hours', async () => {
 });
 
 test('lull: journey with labels, the next step, moods, no penalty', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: LULL }) });
+  const { app, user, now } = setup();
   const p0 = app.progress(user, ctx('lull'));
   assert.deepEqual(p0, { step: 0, total: 22, journey: [{ step: 1, card: 'major_00', label: 'the start', gradient: null, date: null, mood: null }] });
 
   const { reading, picked } = await readOnce(app, user, 'lull');
   assert.ok(picked.unlocks.some((u) => u.type === 'journey_step' && u.step === 1));
   assert.deepEqual(app.setMood(user, reading.id, { mood: 'calm' }), { mood: 'calm' });
-  assert.equal(reading.fields.READING, 'one\ntwo\nthree');
+  assert.equal(reading.fields.READING.split('\n').length, 3); // lull's three lines come from the card meanings
   now.days(3); // missed nights
   const second = await readOnce(app, user, 'lull');
   assert.ok(!second.picked.unlocks.some((u) => u.type === 'streak_broken'));
@@ -243,15 +239,15 @@ test('lull: journey with labels, the next step, moods, no penalty', async () => 
   const p = app.progress(user, ctx('lull'));
   assert.equal(p.step, 2);
   assert.deepEqual(p.journey.map((j) => [j.step, j.card, j.label, j.mood, !!j.date]), [
-    [1, 'major_00', 'The slow tide', 'calm', true],
-    [2, 'major_01', 'The slow tide', null, true],
+    [1, 'major_00', reading.fields.TITLE, 'calm', true],
+    [2, 'major_01', second.reading.fields.TITLE, null, true],
     [3, 'major_02', 'the hush', null, false],
   ]);
   expectError(() => app.setMood(user, reading.id, { mood: 'angry' }), 'invalid_input');
 });
 
 test('readings belong to their user', async () => {
-  const { app, user } = setup({ claude: fakeClaude({ text: LULL }) });
+  const { app, user } = setup();
   const { reading } = await readOnce(app, user, 'lull');
   const other = app.userByToken(app.createUser({ name: 'Bo' }, { tz: TZ }).token);
   expectError(() => app.getReading(other, reading.id), 'not_found');

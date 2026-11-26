@@ -2,10 +2,9 @@
 // decisions from Dumitru's comments: no lifetime, at most two plans on screen).
 // The daily reading stays free for everyone, always.
 
-export const ENTITLEMENTS = ['five_cards', 'followups_3', 'planner_long', 'history_full', 'month_recap'];
+export const ENTITLEMENTS = ['five_cards', 'planner_long', 'history_full', 'month_recap'];
 
 export const FREE_LIMITS = {
-  followups: 1, // Plus: 3
   history_days: 30, // Plus: all
   planner_periods: ['today', 'week'], // Plus: also month, 3, 6 and 12 months
   planners_per_day: 2, // in any 24 hours; Plus: up to the budget of 10 readings a day

@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { openDb, hashToken } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { createHttpServer, MAX_STREAMS_PER_USER } from '../src/server.js';
-import { fakeClaude, setup, TZ } from './helpers.js';
+import { fakeTexts, setup, stopMidReading, TZ } from './helpers.js';
 
 const NOC = 'TITLE: t\nCARD_1: a\nCARD_2: b\nCARD_3: c\nREADING: r\nDO: d';
 
@@ -17,7 +17,7 @@ test('the database keeps a hash of the token, not the token; old tokens still wo
   try {
     const file = join(dir, 'db.sqlite');
     const db = openDb(file);
-    const app = createApp({ db, claude: fakeClaude() });
+    const app = createApp({ db, texts: fakeTexts() });
     const { token } = app.createUser({ name: 'Ana' }, { tz: TZ });
     const stored = db.prepare('SELECT token FROM users').get().token;
     assert.notEqual(stored, token);
@@ -27,7 +27,7 @@ test('the database keeps a hash of the token, not the token; old tokens still wo
     // A row from before the change, with the token in clear.
     db.prepare("INSERT INTO users (id, token, name, created_at, joined_day) VALUES ('u_old', 'oldtokenoldtokenoldtokenoldtoken', '', 0, '2026-11-01')").run();
     db.close();
-    const reopened = createApp({ db: openDb(file), claude: fakeClaude() });
+    const reopened = createApp({ db: openDb(file), texts: fakeTexts() });
     assert.equal(reopened.userByToken('oldtokenoldtokenoldtokenoldtoken')?.id, 'u_old');
     assert.ok(reopened.userByToken(token));
   } finally {
@@ -56,11 +56,12 @@ test('a time that is not a string is a 400, not a 500', () => {
 });
 
 test('one person can hold only a few streams open; the API sends nosniff', async () => {
-  // A reading that never finishes, so every stream stays open.
-  const claude = fakeClaude({ script: async function* hang() { await new Promise(() => {}); } });
-  const { app, user } = setup({ claude });
+  const { app, user, db } = setup();
   const d = app.createDraw(user, { situation: 'Should I move?' }, { brand: 'nine_of_cups', tz: TZ, demo: false });
   const { reading_id } = app.pick(user, d.draw_id, { slots: [...Array(d.spread.picks).keys()] }, { tz: TZ });
+  await app.settled(reading_id);
+  // A reading that never finishes, so every stream stays open.
+  stopMidReading(db, reading_id);
   const server = createHttpServer(app);
   await new Promise((r) => server.listen(0, r));
   const base = `http://127.0.0.1:${server.address().port}/api`;

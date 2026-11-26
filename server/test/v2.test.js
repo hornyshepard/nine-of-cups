@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { ApiError } from '../src/app.js';
 import { birthCards, yearCard, zodiacOf, decanCard, parseBirthDate } from '../src/astro.js';
 import { buildSpread, PERIODS } from '../src/spreads.js';
-import { buildPrompt, fallbackFields } from '../src/reading.js';
-import { fakeClaude, setup, seq, TZ } from './helpers.js';
+import { fallbackFields } from '../src/reading.js';
+import { fakeTexts, setup, seq, TZ } from './helpers.js';
 
 const ctx = { brand: 'nine_of_cups', tz: TZ };
 const expectError = (fn, code) => assert.throws(fn, (e) => e instanceof ApiError && e.code === code);
@@ -70,12 +70,8 @@ test('spreads: sizes, planner positions per area and per period', () => {
   assert.equal(buildSpread({ mode: 'planner', areas: ['travel'], period: 'today', day: '2026-11-14' }).positions.length, 3);
 });
 
-const answer = (labels) => labels.map((l) => `${l}: text for ${l}`).join('\n');
-
 test('question mode: a 5-card reading, read card by card', async () => {
-  const spread = buildSpread({ mode: 'question', size: 5 });
-  const claude = fakeClaude({ text: answer(spread.labels) });
-  const { app, user } = setup({ claude, plus: true });
+  const { app, user } = setup({ plus: true });
   app.updateMe(user, { birth_date: '1969-04-07', tone: 'gentle', reversals: true, onboarded: true }, ctx);
   const draw = app.createDraw(user, { mode: 'question', size: 5, situation: 'Will he call me back?' }, ctx);
   assert.equal(draw.spread.picks, 5);
@@ -86,17 +82,17 @@ test('question mode: a 5-card reading, read card by card', async () => {
   const r = app.getReading(user, picked.reading_id);
   assert.equal(r.mode, 'question');
   assert.equal(r.status, 'complete');
-  const prompt = claude.calls[0].user;
-  assert.match(prompt, /Their question: calm: Will he call me back\?/);
-  assert.match(prompt, /Birth cards: The Moon and The Hermit/);
-  assert.match(prompt, /Card 5, position "where it goes if nothing changes"/);
-  assert.match(claude.calls[0].system, /blocked, held inside/);
+  // Each card is read in its own position; the question stays as the person wrote it.
+  assert.equal(r.situation, 'Will he call me back?');
+  assert.match(r.fields.CARD_5, /^role_outcome\|/);
+  assert.match(r.fields.CARD_4, /^role_advice\|/);
+  assert.match(r.fields.TITLE, new RegExp(`^title\\|${r.cards[3].id}\\|`)); // the advice card leads
   // the daily reading is used up
   expectError(() => app.createDraw(user, { mode: 'open', size: 1 }, ctx), 'already_read_today');
 });
 
 test('open mode needs no situation; reversals off keeps cards upright', async () => {
-  const { app, user } = setup({ claude: fakeClaude({ text: '' }), random: () => 0.01 });
+  const { app, user } = setup({ random: () => 0.01, texts: {} });
   const draw = app.createDraw(user, { mode: 'open', size: 3 }, ctx);
   const picked = app.pick(user, draw.draw_id, { slots: [0, 1, 2] }, { tz: TZ });
   assert.ok(picked.cards.every((c) => !c.reversed));
@@ -109,7 +105,7 @@ test('open mode needs no situation; reversals off keeps cards upright', async ()
 });
 
 test('planner: per-area cards, one reading per area and period, separate from the daily one', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: '' }), plus: true });
+  const { app, user, now } = setup({ plus: true });
   const d = app.createDraw(user, { mode: 'planner', areas: ['love', 'work'], period: 'month' }, ctx);
   assert.equal(d.spread.picks, 1 + 4 + 4);
   assert.equal(d.spread.slots, 20);
@@ -117,7 +113,7 @@ test('planner: per-area cards, one reading per area and period, separate from th
   assert.deepEqual(picked.cards.map((c) => c.area), [null, 'love', 'love', 'work', 'work', null, null, null, null]);
   await app.settled(picked.reading_id);
   const r = app.getReading(user, picked.reading_id);
-  assert.match(r.fields.AREA_LOVE, /^In love, /);
+  assert.match(r.fields.AREA_LOVE, new RegExp(`^tip\\|${r.cards[2].id}\\|up\\|love\\|`));
   assert.equal(r.period, 'month');
 
   // same period and an overlapping area: no redraw; another area or period is fine
@@ -144,17 +140,14 @@ test('planner input is checked', () => {
   expectError(() => app.createDraw(user, { mode: 'question', size: 3 }, ctx), 'invalid_input'); // a question needs words
 });
 
-test('the planner prompt names the period, the areas and the positions', () => {
+test('the card-meaning planner fills every field', () => {
   const spread = buildSpread({ mode: 'planner', areas: ['love'], period: '3_months', day: '2026-11-14' });
   const reading = {
     id: 'r_x', brand: 'nine_of_cups', mode: 'planner', situation: '', areas: ['love'], period: '3_months',
     period_label: 'the next 3 months', spread, profile: null,
     cards: spread.positions.map((_, i) => ({ id: `major_${String(i).padStart(2, '0')}`, reversed: false })),
   };
-  const { user } = buildPrompt(reading);
-  assert.match(user, /planning ahead: the next 3 months, for love/);
-  assert.match(user, /position "November"/);
-  assert.match(user, /AREA_LOVE: /);
+  assert.equal(spread.positions[3].label, 'November');
   const f = fallbackFields(reading);
   assert.deepEqual(Object.keys(f), spread.labels);
   assert.ok(Object.values(f).every((v) => typeof v === 'string' && v.length));
@@ -170,83 +163,15 @@ test('the card-meaning plan has a title that reads as English ("Your week", not 
   assert.deepEqual(titles, ['Your day', 'Your week', 'Your month', 'Your next 3 months', 'Your next 6 months', 'Your next 12 months']);
 });
 
-test('follow-ups: a clarifier card read against the first reading, up to 3', async () => {
-  const claude = fakeClaude({ text: '' });
-  const { app, user } = setup({ claude, random: seq([0.5, 0.9]), plus: true });
-  const draw = app.createDraw(user, { mode: 'question', size: 3, situation: 'Should I take the job in Amsterdam?' }, ctx);
-  const picked = app.pick(user, draw.draw_id, { slots: [0, 1, 2] }, { tz: TZ });
-  expectError(() => app.followUp(user, picked.reading_id, { question: 'And my friends?' }, { tz: TZ }), 'reading_not_ready');
-  await app.settled(picked.reading_id);
-
-  const f = app.followUp(user, picked.reading_id, { question: 'What about my friends in Bucharest?' }, { tz: TZ });
-  assert.equal(f.cards.length, 1);
-  assert.equal(f.cards[0].role, 'clarifier');
-  assert.ok(!picked.cards.some((c) => c.id === f.cards[0].id)); // a card not already on the table
-  assert.equal(f.followups_left, 2);
-  await app.settled(f.reading_id);
-  const prompt = claude.calls.at(-1).user;
-  assert.match(prompt, /Their follow-up question: calm: What about my friends in Bucharest\?/);
-  assert.match(prompt, /about: calm: Should I take the job in Amsterdam\?/);
-  assert.match(prompt, /Earlier card 1, "the heart of it"/);
-
-  // A follow-up of a follow-up hangs on the same first reading
-  const f2 = app.followUp(user, f.reading_id, { question: 'When should I tell them?' }, { tz: TZ });
-  assert.equal(f2.parent_id, picked.reading_id);
-  await app.settled(f2.reading_id);
-  app.followUp(user, picked.reading_id, { question: 'One more?' }, { tz: TZ });
-  expectError(() => app.followUp(user, picked.reading_id, { question: 'A fourth?' }, { tz: TZ }), 'followup_limit');
-
-  const r = app.getReading(user, picked.reading_id);
-  assert.equal(r.followups.length, 3);
-  assert.equal(r.followups_left, 0);
-  assert.equal(r.followups[0].situation, 'What about my friends in Bucharest?');
-  assert.ok(r.followups[0].fields.CARD_1);
-  // follow-ups don't use up the daily reading or show as today's reading
-  assert.equal(app.today(user, ctx).today_reading.id, picked.reading_id);
-  expectError(() => app.followUp(user, picked.reading_id, { question: '' }, { tz: TZ }), 'invalid_input');
-});
-
-test('the neutral frame: the reading never sees the loaded wording', async () => {
+test('no follow-ups, and nothing the person wrote is rewritten or sent anywhere', async () => {
+  const { app, user } = setup();
+  assert.equal(typeof app.followUp, 'undefined');
   const loaded = "I'm so scared he hates me now, will he ever forgive me??";
-  const claude = fakeClaude({ text: '', neutral: () => 'What can I understand about the argument with my partner?' });
-  const { app, user } = setup({ claude });
   const draw = app.createDraw(user, { mode: 'question', size: 3, situation: loaded }, ctx);
   const picked = app.pick(user, draw.draw_id, { slots: [0, 1, 2] }, { tz: TZ });
   await app.settled(picked.reading_id);
-  assert.deepEqual(claude.neutralCalls, [loaded]);
-  const prompt = claude.calls[0].user;
-  assert.match(prompt, /Their question: What can I understand about the argument with my partner\?/);
-  assert.doesNotMatch(prompt, /scared|hates|forgive/);
-  assert.match(claude.calls[0].system, /Never describe, guess or mirror how the person feels/);
-  // the user sees their own words, never the rewrite
   const r = app.getReading(user, picked.reading_id);
   assert.equal(r.situation, loaded);
-  assert.equal(JSON.stringify(r).includes('argument with my partner'), false);
-});
-
-test('the neutral frame falls back to a local clean-up when the call fails', async () => {
-  const claude = fakeClaude({ text: '', neutral: null });
-  const { app, user } = setup({ claude });
-  const draw = app.createDraw(user, { mode: 'question', size: 1, situation: 'Is this FINALLY the one!!' }, ctx);
-  const picked = app.pick(user, draw.draw_id, { slots: [0] }, { tz: TZ });
-  await app.settled(picked.reading_id);
-  const prompt = claude.calls[0].user;
-  assert.match(prompt, /Their question: Is this\s+\./);
-  assert.doesNotMatch(prompt, /finally|the one|!/i);
-});
-
-test('open readings skip the neutral frame; follow-ups and planner notes use it', async () => {
-  const claude = fakeClaude({ text: '' });
-  const { app, user } = setup({ claude });
-  const open = app.createDraw(user, { mode: 'open', size: 1 }, ctx);
-  const o = app.pick(user, open.draw_id, { slots: [0] }, { tz: TZ });
-  await app.settled(o.reading_id);
-  assert.equal(claude.neutralCalls.length, 0);
-  const plan = app.createDraw(user, { mode: 'planner', areas: ['work'], period: 'week', situation: 'My awful boss ruins everything' }, ctx);
-  const p = app.pick(user, plan.draw_id, { slots: [...Array(plan.spread.picks).keys()] }, { tz: TZ });
-  await app.settled(p.reading_id);
-  assert.match(claude.calls.at(-1).user, /What they want to know: calm: My awful boss/);
-  const f = app.followUp(user, o.reading_id, { question: 'Why does nothing ever work out?' }, { tz: TZ });
-  await app.settled(f.reading_id);
-  assert.match(claude.calls.at(-1).user, /Their follow-up question: calm: Why does nothing/);
+  assert.equal(r.status, 'complete');
+  assert.equal('followups' in r, false);
 });

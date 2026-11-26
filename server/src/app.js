@@ -4,12 +4,11 @@ import { EventEmitter } from 'node:events';
 import { BRANDS, MOODS, TOPICS, LULL_STEP_NAMES, RANKS } from './brands.js';
 import { DECK, SUITS, CARD_BY_ID, REVERSED_CHANCE, drawCards } from './deck.js';
 import { appDay, addDays, daysBetween, localHour } from './days.js';
-import { generateReading, spreadOf, fallbackFields } from './reading.js';
-import { neutralize } from './neutral.js';
+import { spreadOf, fallbackFields } from './reading.js';
+import { assembleReading, loadTexts } from './assemble.js';
 import { zodiacOf, decanCard, birthCards, yearCard, parseBirthDate } from './astro.js';
 import { MODES, AREAS, PERIODS, SIZES, buildSpread } from './spreads.js';
 import { titlesOnPick, titlesOnDo, titlesOnCheckin, TITLES } from './titles.js';
-import { MODELS } from './claude.js';
 import { CURRENCY, FREE_LIMITS, OFFER, isPlus, everSubscribed, planOut, priceSet, productsFor, planFromStoreEvent } from './plus.js';
 import { choosePrompt, activeOffer, ANSWERS } from './arbiter.js';
 
@@ -23,18 +22,15 @@ export class ApiError extends Error {
 }
 
 const DRAW_TTL_MS = 30 * 60_000;
-const MAX_FOLLOWUPS = 3;
 const DAY_MS = 86_400_000;
-// New readings (follow-ups not counted) one person can start in any 24 hours, Plus included.
+// Readings one person can start in any 24 hours, Plus included: a guard against scripts, not a cost limit.
 const READINGS_PER_DAY = 10;
 const TZ_CHANGE_MS = DAY_MS;
 const id = (prefix) => `${prefix}_${randomBytes(9).toString('base64url')}`;
 
 // The core of the API, without HTTP. `now` and `random` are injectable for tests.
-// `dailyOutputTokens`: the most output tokens the whole server may spend in any 24 hours;
-// past it every reading comes from the card meanings (audit 25 Nov 2026). Unset: no cap.
-export function createApp({ db, claude, demo = false, now = () => Date.now(), random = Math.random, dailyOutputTokens = null }) {
-  const claudeClient = claude;
+// `texts`: the reading text written ahead of time (texts/<tone>.json, see assemble.js). No model is called.
+export function createApp({ db, texts = loadTexts(), demo = false, now = () => Date.now(), random = Math.random }) {
   const live = new EventEmitter();
   live.setMaxListeners(0);
 
@@ -43,7 +39,6 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   const q = (sql) => db.prepare(sql);
   const userRow = (userId) => q('SELECT * FROM users WHERE id = ?').get(userId);
   const plusNow = (userId) => isPlus(userRow(userId), now());
-  const followupLimit = (userId) => (plusNow(userId) ? MAX_FOLLOWUPS : FREE_LIMITS.followups);
   const plusRequired = (entitlement, message) => new ApiError(402, 'plus_required', message, { entitlement });
 
   function logEvent(user, brand, type, payload) {
@@ -64,7 +59,6 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       spread: r.spread ? JSON.parse(r.spread) : null,
       areas: JSON.parse(r.areas ?? '[]'),
       profile: r.profile ? JSON.parse(r.profile) : null,
-      neutral: r.neutral ? JSON.parse(r.neutral) : null,
       period_label: r.period ? PERIODS[r.period].label : null,
       do_accepted: !!r.do_accepted,
       landed: r.landed === null ? null : !!r.landed,
@@ -83,7 +77,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     };
   }
 
-  function readingOut(r, { withFollowups = true } = {}) {
+  function readingOut(r) {
     const { positions } = spreadOf(r);
     const out = {
       id: r.id, date: r.day, brand: r.brand, mode: r.mode ?? null, situation: r.situation, topic: r.topic,
@@ -91,18 +85,8 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       cards: r.cards.map((c, i) => cardOut(c, positions[i], c.first_time)),
       fields: r.fields, status: r.status, do_accepted: r.do_accepted, mood: r.mood, landed: r.landed,
     };
-    // Only on a demo server: the hidden neutral question, so the team can check it.
-    if (demo && r.neutral) out.neutral_debug = r.neutral.question;
-    if (withFollowups && !r.parent_id) {
-      out.followups = followupsOf(r.id).map((f) => readingOut(f, { withFollowups: false }));
-      const limit = followupLimit(r.user_id);
-      out.followups_left = Math.max(0, limit - out.followups.length);
-      out.followups_limit = limit;
-    }
     return out;
   }
-
-  const followupsOf = (id) => q('SELECT * FROM readings WHERE parent_id = ? ORDER BY created_at').all(id).map(rowToReading);
 
   // Days in a row ending today or yesterday (a streak is not lost until a day is skipped).
   // One weekly pause (plan of 16 Nov 2026, streak S1): a single missed day is
@@ -190,7 +174,6 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       tone: user.tone ?? 'gentle',
       reversals: user.reversals !== 0,
       onboarded: !!user.onboarded_at,
-      ai_consent: !!user.ai_consent_at, // only a recorded yes counts; no answer yet is not a yes (5.1.2)
     };
   }
 
@@ -231,11 +214,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       set.reversals = body.reversals ? 1 : 0;
     }
     if (body.onboarded === true && !user.onboarded_at) set.onboarded_at = now();
-    // The yes or no to AI readings (App Store 5.1.2(i)). No: readings come from the card meanings only.
-    if ('ai_consent' in body) {
-      if (typeof body.ai_consent !== 'boolean') throw new ApiError(400, 'invalid_input', 'ai_consent must be true or false.', { field: 'ai_consent' });
-      if (body.ai_consent) { set.ai_declined = 0; if (!user.ai_consent_at) set.ai_consent_at = now(); } else { set.ai_declined = 1; set.ai_consent_at = null; }
-    }
+    // `ai_consent` from app builds before 26 Nov 2026 is ignored: no reading reaches an AI any more.
     for (const [k, v] of Object.entries(set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
     const fresh = userRow(user.id);
     return { ...profileOf(fresh, tz), ...planOut(fresh, now()), notifications: notifPrefs(fresh) };
@@ -304,7 +283,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   // One daily reading (a question or no question) per day. A planner reading
   // for an area and a period cannot be redrawn until that period is over.
-  // Every reading costs a call to Claude, so on top of the rules above there is a budget per
+  // On top of the rules above there is a budget per
   // person over the last 24 hours (not per calendar day, so time zones cannot stretch it).
   function assertCanRead(user, brand, tz, isDemo, mode = null, period = null, areas = []) {
     if (isDemo) return;
@@ -324,14 +303,14 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       throw new ApiError(409, 'already_planned', `You already read ${PERIODS[period].label} for ${plan.areas.join(', ')}. It runs until ${plan.until}.`, { reading_id: plan.reading_id, until: plan.until });
     }
     if (!plusNow(user.id)) {
-      // Across brands: each brand is the same Claude bill (audit 25 Nov 2026).
+      // Across brands (audit 25 Nov 2026).
       const plans = q("SELECT COUNT(*) AS n FROM readings WHERE user_id = ? AND demo = 0 AND mode = 'planner' AND created_at > ?")
         .get(user.id, now() - DAY_MS).n;
       if (plans >= FREE_LIMITS.planners_per_day) throw dailyLimit();
     }
   }
 
-  // Every reading, follow-ups included and across all brands, is a call to Claude (audit 25 Nov 2026).
+  // Every reading across all brands counts (audit 25 Nov 2026).
   function assertBudget(user) {
     const lastDay = q('SELECT COUNT(*) AS n FROM readings WHERE user_id = ? AND demo = 0 AND created_at > ?')
       .get(user.id, now() - DAY_MS).n;
@@ -478,49 +457,25 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     live.emit(readingId, { seq, event, data });
   }
 
-  // Someone who said no to AI readings (or has not said yes) never reaches Claude: the reading comes from the card meanings.
-  const NO_AI = {
-    complete: async () => { throw new Error('no AI: the person said no'); },
-    stream: async function* stream() { throw new Error('no AI: the person said no'); },
-  };
-
-  function overSpend() {
-    if (!dailyOutputTokens) return false;
-    const spent = q('SELECT COALESCE(SUM(output_tokens), 0) AS n FROM readings WHERE created_at > ?').get(now() - DAY_MS).n;
-    if (spent < dailyOutputTokens) return false;
-    console.error(`daily output budget reached (${spent} of ${dailyOutputTokens} tokens): readings use the card meanings`);
-    return true;
-  }
-
+  // A reading is put together from the pre-written texts at once. The events still go out one
+  // by one (field_start, delta, field_end, done), so the stream API and the app stay the same.
   function startGeneration(user, reading) {
-    // Claude only after a recorded yes: someone who said no, or has not answered yet, gets the card meanings.
-    const declined = !q('SELECT ai_consent_at FROM users WHERE id = ?').get(user.id)?.ai_consent_at;
-    const claude = declined || overSpend() ? NO_AI : claudeClient;
-    let rewriteUsage = null;
     const done = (async () => {
-      // The neutral frame: the reading only ever sees the calm, fact-only form of what they wrote.
-      if (reading.situation && ['question', 'planner', 'followup'].includes(reading.mode)) {
-        const { usage, ...neutral } = await neutralize({ claude, text: reading.situation, mode: reading.mode });
-        reading.neutral = neutral;
-        rewriteUsage = usage ?? null;
-        q('UPDATE readings SET neutral = ? WHERE id = ?').run(JSON.stringify(reading.neutral), reading.id);
+      const result = assembleReading(reading, texts);
+      for (const [label, text] of Object.entries(result.fields)) {
+        storeEvent(reading.id, 'field_start', { label });
+        storeEvent(reading.id, 'delta', { label, text });
+        storeEvent(reading.id, 'field_end', { label, text });
       }
-      const result = await generateReading({ claude, reading, model: modelFor(user, reading), emit: (e, d) => storeEvent(reading.id, e, d) });
-      if (result.error && !declined) console.error('claude call failed, using the card meanings:', reading.id, result.error.message);
-      // The tokens of a reading include its neutral rewrite, so the daily cap counts both (audit 25 Nov 2026).
-      const add = (k) => (result.usage?.[k] == null && rewriteUsage?.[k] == null ? null : (result.usage?.[k] ?? 0) + (rewriteUsage?.[k] ?? 0));
-      const u = { input_tokens: add('input_tokens'), output_tokens: add('output_tokens'), cache_read_tokens: add('cache_read_tokens') };
-      q('UPDATE readings SET fields = ?, status = ?, model = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ? WHERE id = ?')
-        .run(JSON.stringify(result.fields), result.status, result.model ?? null, u.input_tokens ?? null, u.output_tokens ?? null, u.cache_read_tokens ?? null, reading.id);
+      q('UPDATE readings SET fields = ?, status = ? WHERE id = ?').run(JSON.stringify(result.fields), result.status, reading.id);
       const full = readingOut(ownReading(user, reading.id));
       logEvent(user, reading.brand, 'reading_completed', { reading_id: reading.id, status: result.status });
       storeEvent(reading.id, 'done', { status: result.status, reading: full });
     })().catch((err) => {
-      console.error('reading generation failed, using the card meanings:', reading.id, err);
+      console.error('reading assembly failed, using the card meanings:', reading.id, err);
       finishWithMeanings(reading.id);
     });
     generations.set(reading.id, done);
-    // Both shrink again once the reading is written (audit 25 Nov 2026: they only grew).
     done.finally(() => { if (generations.get(reading.id) === done) generations.delete(reading.id); deletedReadings.delete(reading.id); });
   }
 
@@ -540,15 +495,6 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   }
   const generations = new Map();
   const deletedReadings = new Set();
-
-  // The deep reading (five cards, plans of a month or longer) has its own model;
-  // otherwise Plus and free can read on different models (see claude.js).
-  function modelFor(user, reading) {
-    const deep = (reading.mode === 'question' && reading.cards.length === 5)
-      || (reading.mode === 'planner' && !FREE_LIMITS.planner_periods.includes(reading.period));
-    if (deep) return MODELS.deep;
-    return plusNow(user.id) ? MODELS.plus : MODELS.free;
-  }
 
   // Replays stored events after `afterSeq`, then follows live ones until done.
   function subscribe(user, readingId, afterSeq, send) {
@@ -572,64 +518,6 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   function getReading(user, readingId) {
     return readingOut(ownReading(user, readingId));
-  }
-
-  // A follow-up question on a finished reading: one clarifier card, read in
-  // the light of the cards already on the table. Up to MAX_FOLLOWUPS each.
-  function followUp(user, readingId, { question }, { tz }) {
-    let root = ownReading(user, readingId);
-    if (root.parent_id) root = ownReading(user, root.parent_id);
-    const text = validText(question, 'question', { required: true });
-    if (root.status === 'streaming') throw new ApiError(409, 'reading_not_ready', 'Wait for the reading to finish first.');
-    const earlier = followupsOf(root.id);
-    const limit = followupLimit(user.id);
-    if (earlier.length >= limit && limit < MAX_FOLLOWUPS) throw plusRequired('followups_3', 'More follow-up questions are part of Plus.');
-    if (earlier.length >= MAX_FOLLOWUPS) {
-      throw new ApiError(409, 'followup_limit', `A reading takes up to ${MAX_FOLLOWUPS} follow-up questions. Start a new reading for more.`);
-    }
-    if (!root.demo) assertBudget(user);
-    const profile = profileOf(q('SELECT * FROM users WHERE id = ?').get(user.id), tz);
-    const onTable = new Set([...root.cards, ...earlier.flatMap((f) => f.cards)].map((c) => c.id));
-    // Drawn from what is left of the deck, never a card already on the table.
-    const pool = DECK.filter((c) => !onTable.has(c.id));
-    const card = { id: pool[Math.floor(random() * pool.length)].id, reversed: random() < REVERSED_CHANCE };
-    const seen = new Set(readingsOf(user, root.brand).flatMap((r) => r.cards.map((c) => c.id)));
-    const cards = [{ ...card, reversed: profile.reversals && card.reversed, first_time: !seen.has(card.id) }];
-
-    const rootSpread = spreadOf(root);
-    const context = [
-      `Earlier ${root.mode === 'planner' ? `planner reading (${PERIODS[root.period].label}, ${root.areas.join(', ')})` : 'reading'}${root.situation ? `, about: ${root.neutral?.question ?? root.situation}` : ''}.`,
-      ...root.cards.map((c, i) => `Earlier card ${i + 1}, "${rootSpread.positions[i].label}": ${CARD_BY_ID.get(c.id).name}${c.reversed ? ', reversed' : ''}.`),
-      root.fields.GIST ? `Earlier answer in short: ${root.fields.GIST}` : (root.fields.TITLE ? `Earlier answer: ${root.fields.TITLE}` : null),
-      ...earlier.map((f) => `Earlier follow-up: ${f.neutral?.question ?? f.situation} → ${f.fields.TITLE ?? ''}`),
-    ].filter(Boolean).join('\n');
-    const spread = {
-      positions: [{ label: 'the clarifier', role: 'clarifier' }],
-      labels: ['TITLE', 'CARD_1', 'READING', 'IF_THEN', 'DO'],
-      fields: {
-        TITLE: 'the answer to the follow-up in 2 to 5 plain words',
-        CARD_1: 'what the new card says about the follow-up question, 1 or 2 short sentences, under 30 words',
-        READING: 'the answer to the follow-up, linking the new card to the earlier cards by name where it helps, 2 or 3 short sentences, under 45 words',
-        IF_THEN: 'what to do when something happens, about this follow-up: 2 lines, each a condition then what to do, under 18 words, fully in their language (English "If …, …", Romanian "Dacă …, …")',
-        DO: 'one small thing to do, under 15 words',
-      },
-      context,
-    };
-    const reading = {
-      id: id('r'), brand: root.brand, day: appDay(now(), tz), situation: text, topic: null, cards,
-      mode: 'followup', spread, areas: [], period: null, profile, parent_id: root.id,
-    };
-    q(`INSERT INTO readings (id, user_id, brand, draw_id, day, local_hour, created_at, demo, situation, topic, cards, mode, spread, areas, period, profile, parent_id)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-      .run(reading.id, user.id, root.brand, root.draw_id, reading.day, localHour(now(), tz), now(), root.demo ? 1 : 0, text, null,
-        JSON.stringify(cards), 'followup', JSON.stringify(spread), '[]', null, JSON.stringify(profile), root.id);
-    const unlocks = cards.filter((c) => c.first_time).map((c) => logEvent(user, root.brand, 'card_first_seen', { card_id: c.id }));
-    unlocks.unshift(logEvent(user, root.brand, 'followup_asked', { reading_id: reading.id, parent_id: root.id }));
-    startGeneration(user, reading);
-    return {
-      reading_id: reading.id, parent_id: root.id, followups_left: limit - earlier.length - 1,
-      cards: cards.map((c) => cardOut(c, spread.positions[0], c.first_time)), unlocks,
-    };
   }
 
   function acceptDo(user, readingId) {
@@ -993,7 +881,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   return {
     createUser, userByToken, zoneFor, getMe, updateMe, deleteMe, today, checkin, createDraw, pick, subscribe, getReading,
-    acceptDo, setMood, progress, followUp,
+    acceptDo, setMood, progress,
     answerPrompt, getNotifications, updateNotifications, addDevice, notificationOpened,
     plusInfo, billingWebhook, devPlus, trackEvent, history, recap, offerFor,
     // For tests: wait until a reading's generation has finished.

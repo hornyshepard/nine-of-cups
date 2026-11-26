@@ -1,14 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fakeClaude, setup, readOnce, givePlus, clock, TZ } from './helpers.js';
+import { fakeTexts, setup, readOnce, givePlus, clock, TZ } from './helpers.js';
 import { createNotifier, dueNotification, inQuietHours } from '../src/notify.js';
 import { choosePrompt } from '../src/arbiter.js';
 import { planFromStoreEvent } from '../src/plus.js';
 
-// v3 (17 Nov 2026): Plus, the arbiter of asks, notifications, cost per reading.
+// v3 (17 Nov 2026): Plus, the arbiter of asks, notifications.
 
 const ctx = { brand: 'nine_of_cups', tz: TZ };
-const NOC = 'TITLE: t\nCARD_1: a\nCARD_2: b\nCARD_3: c\nREADING: r\nDO: d';
 
 function expectError(fn, code, status) {
   try { fn(); } catch (err) {
@@ -19,8 +18,8 @@ function expectError(fn, code, status) {
   assert.fail(`expected ${code}`);
 }
 
-test('free: five cards, long planners and a second follow-up ask for Plus (402)', async () => {
-  const { app, user } = setup({ claude: fakeClaude({ text: '' }) });
+test('free: five cards and long planners ask for Plus (402)', async () => {
+  const { app, user } = setup();
   let err = expectError(() => app.createDraw(user, { mode: 'question', size: 5, situation: 'Move?' }, ctx), 'plus_required', 402);
   assert.equal(err.extra.entitlement, 'five_cards');
   err = expectError(() => app.createDraw(user, { mode: 'planner', areas: ['love'], period: 'month' }, ctx), 'plus_required');
@@ -30,20 +29,12 @@ test('free: five cards, long planners and a second follow-up ask for Plus (402)'
   const draw = app.createDraw(user, { mode: 'question', size: 3, situation: 'Move to Lisbon?' }, ctx);
   const picked = app.pick(user, draw.draw_id, { slots: [0, 1, 2] }, { tz: TZ });
   await app.settled(picked.reading_id);
-  const f = app.followUp(user, picked.reading_id, { question: 'And work?' }, { tz: TZ });
-  assert.equal(f.followups_left, 0);
-  await app.settled(f.reading_id);
-  err = expectError(() => app.followUp(user, picked.reading_id, { question: 'And love?' }, { tz: TZ }), 'plus_required');
-  assert.equal(err.extra.entitlement, 'followups_3');
-  const r = app.getReading(user, picked.reading_id);
-  assert.equal(r.followups_limit, 1);
-  assert.equal(r.followups_left, 0);
   // the daily reading itself is never behind Plus
   assert.equal(app.today(user, ctx).plan, 'free');
 });
 
 test('Plus: the same calls go through, and /today and /me carry the plan', async () => {
-  const { app, user } = setup({ claude: fakeClaude({ text: '' }), plus: true });
+  const { app, user } = setup({ plus: true });
   app.createDraw(user, { mode: 'question', size: 5, situation: 'Move?' }, ctx);
   const t = app.today(user, ctx);
   assert.equal(t.plan, 'plus');
@@ -52,16 +43,12 @@ test('Plus: the same calls go through, and /today and /me carry the plan', async
   assert.equal(app.getMe(user, { tz: TZ }).plan, 'plus');
 });
 
-test('every reading records its model and tokens; deep readings and Plus can use their own model', async () => {
-  const claude = fakeClaude({ text: NOC });
-  const { app, user, db } = setup({ claude });
+test('a reading calls no model: no model or tokens are recorded', async () => {
+  const { app, user, db } = setup();
   const { reading } = await readOnce(app, user, 'nine_of_cups');
-  const row = db.prepare('SELECT model, input_tokens, output_tokens, cache_read_tokens FROM readings WHERE id = ?').get(reading.id);
-  assert.equal(row.model, 'claude-opus-5-5'); // every route stays on Opus until the blind test
-  assert.equal(row.input_tokens, 1000);
-  assert.equal(row.output_tokens, 300);
-  assert.equal(row.cache_read_tokens, 800);
-  assert.equal(claude.calls.at(-1).model, 'claude-opus-5-5');
+  const row = db.prepare('SELECT model, input_tokens, output_tokens FROM readings WHERE id = ?').get(reading.id);
+  assert.deepEqual({ ...row }, { model: null, input_tokens: null, output_tokens: null });
+  assert.equal(reading.status, 'complete');
 });
 
 test('the arbiter: nothing before the first reading, then notifications, review, the Plus card, the offer', () => {
@@ -102,7 +89,7 @@ test('the arbiter: nothing before the first reading, then notifications, review,
 });
 
 test('one ask a day through /today, answered with POST /prompts; "Remind me" turns the reminder on', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: NOC }) });
+  const { app, user, now } = setup();
   app.updateMe(user, { onboarded: true }, { tz: TZ });
   assert.equal(app.today(user, ctx).prompt, null); // nothing before the first reading
   await readOnce(app, user, 'nine_of_cups');
@@ -117,7 +104,7 @@ test('one ask a day through /today, answered with POST /prompts; "Remind me" tur
 });
 
 test('the offer shows in /today and /plus until its deadline', async () => {
-  const { app, user, now } = setup({ claude: fakeClaude({ text: NOC }) });
+  const { app, user, now } = setup();
   app.updateMe(user, { onboarded: true }, { tz: TZ });
   app.updateNotifications(user, { daily: '08:00' });
   for (let i = 0; i < 7; i++) { await readOnce(app, user, 'nine_of_cups'); now.days(1); }
@@ -132,7 +119,7 @@ test('the offer shows in /today and /plus until its deadline', async () => {
 });
 
 test('a former subscriber gets no free trial and no offer (audit 25 Nov 2026, item 11)', async () => {
-  const { app, user, now, db } = setup({ claude: fakeClaude({ text: NOC }) });
+  const { app, user, now, db } = setup();
   givePlus(db, user.id, now, { days: -1 }); // Plus ran out yesterday
   app.updateMe(user, { onboarded: true }, { tz: TZ });
   app.updateNotifications(user, { daily: '08:00' });
@@ -179,7 +166,7 @@ test('the store webhook sets and ends Plus; it needs the secret', () => {
 });
 
 test('history: free sees 30 days, Plus everything; the month recap is counts for free', async () => {
-  const { app, user, now, db } = setup({ claude: fakeClaude({ text: NOC }) });
+  const { app, user, now, db } = setup();
   for (let i = 0; i < 3; i++) { await readOnce(app, user, 'nine_of_cups'); now.days(10); }
   let h = app.history(user, ctx);
   assert.equal(h.readings.length, 2);
@@ -256,7 +243,7 @@ test('notification rules: trial end, the month, the offer once, win-back at 30 a
 
 test('the scheduler sends to devices, logs, and pauses after 5 ignored reminders', async () => {
   const now = clock(Date.parse('2026-11-14T05:00:00Z'));
-  const { app, user, db } = setup({ claude: fakeClaude({ text: NOC }), now });
+  const { app, user, db } = setup({ now });
   await readOnce(app, user, 'nine_of_cups');
   app.today(user, ctx); // stores the time zone
   app.updateNotifications(user, { daily: '08:00', deep: false });

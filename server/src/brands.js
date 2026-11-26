@@ -1,5 +1,5 @@
 // What differs between the three brands: the spread, the reading fields,
-// and the voice Claude writes in. Everything else is shared.
+// and the voice of the text. Everything else is shared.
 
 export const BRANDS = {
   nine_of_cups: {

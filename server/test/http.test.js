@@ -3,13 +3,13 @@ import assert from 'node:assert/strict';
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
 import { createHttpServer } from '../src/server.js';
-import { fakeClaude, TZ } from './helpers.js';
+import { fakeTexts, TZ } from './helpers.js';
 
 let server;
 let base;
 
 before(async () => {
-  const app = createApp({ db: openDb(), claude: fakeClaude({ text: 'TITLE: Hush\nCARD_1: a\nREADING: one\ntwo\nthree\nASK: What now?' }) });
+  const app = createApp({ db: openDb(), texts: fakeTexts() });
   server = createHttpServer(app);
   await new Promise((r) => server.listen(0, r));
   base = `http://127.0.0.1:${server.address().port}/api`;
@@ -32,7 +32,6 @@ test('the full flow over HTTP, with SSE', async () => {
   const u = await call('POST', '/users', { body: { name: 'Ana' } });
   assert.equal(u.status, 201);
   const { token } = u.body;
-  assert.equal((await call('PUT', '/me', { token, body: { ai_consent: true } })).status, 200); // the yes onboarding asks for
 
   assert.equal((await call('GET', '/today')).status, 401);
   assert.equal((await call('GET', '/today', { token })).body.readings_left, 1);
@@ -75,7 +74,7 @@ test('the client files are served at / and nothing outside them', async () => {
   const root = await mkdtemp(join(tmpdir(), 'tarot-client-'));
   await writeFile(join(root, 'index.html'), '<h1>nine</h1>');
   await writeFile(join(root, 'app.js'), 'ok()');
-  const s = createHttpServer(createApp({ db: openDb(), claude: fakeClaude() }), { staticRoot: root });
+  const s = createHttpServer(createApp({ db: openDb(), texts: fakeTexts() }), { staticRoot: root });
   await new Promise((r) => s.listen(0, r));
   const at = `http://127.0.0.1:${s.address().port}`;
   try {
@@ -101,7 +100,7 @@ test('a bad URL or an unknown reading stream gets an error, and the server stays
   const rejections = [];
   const onRejection = (err) => rejections.push(err);
   process.on('unhandledRejection', onRejection);
-  const s = createHttpServer(createApp({ db: openDb(), claude: fakeClaude() }), { staticRoot: root });
+  const s = createHttpServer(createApp({ db: openDb(), texts: fakeTexts() }), { staticRoot: root });
   await new Promise((r) => s.listen(0, r));
   const at = `http://127.0.0.1:${s.address().port}`;
   try {
@@ -126,7 +125,7 @@ test('a bad URL or an unknown reading stream gets an error, and the server stays
 });
 
 test('behind a proxy, a made-up X-Forwarded-For does not get around the account limit (audit 25 Nov, item 7)', async () => {
-  const s = createHttpServer(createApp({ db: openDb(), claude: fakeClaude() }), { trustProxy: true, accountLimit: { perMinute: 2, perHour: 2 } });
+  const s = createHttpServer(createApp({ db: openDb(), texts: fakeTexts() }), { trustProxy: true, accountLimit: { perMinute: 2, perHour: 2 } });
   await new Promise((r) => s.listen(0, r));
   const make = (spoofed) => fetch(`http://127.0.0.1:${s.address().port}/api/users`, {
     method: 'POST',

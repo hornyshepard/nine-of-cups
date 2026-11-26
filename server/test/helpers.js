@@ -1,33 +1,26 @@
 import { openDb } from '../src/db.js';
 import { createApp } from '../src/app.js';
+import { DECK } from '../src/deck.js';
+import { AREA_KEYS, fieldsFor } from '../scripts/pregen.js';
 
-// A fake Claude: streams `text` in small chunks, then stops with `stop`.
-// `neutral` turns what the person wrote into the neutral frame (default: "calm: <text>");
-// pass `neutral: null` to make that call fail.
-export function fakeClaude({ text = '', stop = 'end_turn', chunk = 7, throwAt = null, script = null, neutral = (t) => `calm: ${t}` } = {}) {
-  const calls = [];
-  const neutralCalls = [];
-  return {
-    calls,
-    neutralCalls,
-    async complete({ user }) {
-      const written = user.split('\n\n').slice(1).join('\n\n');
-      neutralCalls.push(written);
-      if (!neutral) throw new Error('down');
-      return { data: { question: neutral(written), area: 'other', charge: 'negative' }, usage: { input_tokens: 400, output_tokens: 100, cache_read_tokens: 0, cache_write_tokens: 0 } };
-    },
-    async *stream(prompt) {
-      calls.push(prompt);
-      if (script) { yield* script(); return; }
-      for (let i = 0; i < text.length; i += chunk) {
-        if (throwAt !== null && i >= throwAt) throw new Error('network down');
-        yield { type: 'text', text: text.slice(i, i + chunk) };
+// Stand-in texts for every card, orientation, tone and area, in the shape scripts/pregen.js
+// writes. Each piece names where it came from: "do|cups_09|up|love|gentle".
+export function fakeTexts({ tones = ['gentle', 'direct'] } = {}) {
+  const out = {};
+  for (const tone of tones) {
+    const cards = {};
+    for (const card of DECK) {
+      cards[card.id] = {};
+      for (const o of ['up', 'rev']) {
+        cards[card.id][o] = Object.fromEntries(AREA_KEYS.map((area) => [area,
+          Object.fromEntries(Object.keys(fieldsFor(area)).map((k) => [k, `${k}|${card.id}|${o}|${area}|${tone}`]))]));
       }
-      if (throwAt !== null && throwAt >= text.length) throw new Error('network down');
-      yield { type: 'stop', reason: stop, model: prompt.model ?? null, usage: { input_tokens: 1000, output_tokens: 300, cache_read_tokens: 800, cache_write_tokens: 0 } };
-    },
-  };
+    }
+    out[tone] = { tone, cards };
+  }
+  return out;
 }
+const TEXTS = fakeTexts();
 
 // A clock the test can move. Starts on 14 Nov 2026, 12:00 in Bucharest.
 export function clock(start = Date.parse('2026-11-14T10:00:00Z')) {
@@ -48,16 +41,15 @@ export function seq(values) {
 export const TZ = 'Europe/Bucharest';
 
 // `plus: true` gives the user a year of Plus, as the store would.
-// `ai: false` leaves the AI question unanswered; by default the user has said yes, as onboarding asks.
-export function setup({ claude = fakeClaude(), now = clock(), random = Math.random, demo = false, plus = false, ai = true, dailyOutputTokens } = {}) {
+// `texts: {}` runs without any written texts, so every reading comes from the card meanings.
+export function setup({ texts = TEXTS, now = clock(), random = Math.random, demo = false, plus = false } = {}) {
   const db = openDb();
-  const app = createApp({ db, claude, now, random, demo, dailyOutputTokens });
+  const app = createApp({ db, texts, now, random, demo });
   const { token } = app.createUser({ name: 'Ana' }, { tz: TZ });
   if (plus) givePlus(db, app.userByToken(token).id, now);
-  if (ai) app.updateMe(app.userByToken(token), { ai_consent: true }, { tz: TZ });
   // The database keeps only a hash of the token; tests keep the token itself, as the app does.
   const user = { ...app.userByToken(token), token };
-  return { app, user, now, claude, db };
+  return { app, user, now, db, texts };
 }
 
 export function givePlus(db, userId, now, { trial = false, days = 365 } = {}) {
@@ -72,4 +64,11 @@ export async function readOnce(app, user, brand, { situation = 'Should I call my
   const picked = app.pick(user, draw.draw_id, { slots }, { tz: TZ });
   await app.settled(picked.reading_id);
   return { draw, picked, reading: app.getReading(user, picked.reading_id) };
+}
+
+// Puts a finished reading back to `streaming` without its `done` event, as a server that
+// stopped mid-reading leaves it. Readings are built at once now, so tests need this to see one open.
+export function stopMidReading(db, readingId) {
+  db.prepare("UPDATE readings SET status = 'streaming' WHERE id = ?").run(readingId);
+  db.prepare("DELETE FROM reading_events WHERE reading_id = ? AND event = 'done'").run(readingId);
 }

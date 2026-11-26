@@ -3,9 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createApp } from '../src/app.js';
-import { fakeClaude, setup, clock, TZ } from './helpers.js';
+import { setup, clock, stopMidReading, TZ } from './helpers.js';
 
-const NOC = 'TITLE: t\nCARD_1: a\nCARD_2: b\nCARD_3: c\nREADING: r\nDO: d';
 const ctx = { brand: 'nine_of_cups', tz: TZ };
 const lastEvent = (db, id) => db.prepare('SELECT event, data FROM reading_events WHERE reading_id = ? ORDER BY seq DESC LIMIT 1').get(id);
 
@@ -15,11 +14,11 @@ function draw(app, user) {
 }
 
 test('a reading whose generation fails ends with the card meanings, not stuck', async () => {
-  const { app, user, db } = setup({ claude: fakeClaude({ text: NOC }) });
+  const { app, user, db } = setup();
   // The final write fails, as on a full disk.
   const prepare = db.prepare.bind(db);
   db.prepare = (sql) => {
-    if (sql.startsWith('UPDATE readings SET fields = ?, status = ?, model')) throw new Error('disk full');
+    if (sql.startsWith('UPDATE readings SET fields = ?, status = ? WHERE')) throw new Error('disk full');
     return prepare(sql);
   };
   const picked = draw(app, user);
@@ -31,19 +30,18 @@ test('a reading whose generation fails ends with the card meanings, not stuck', 
   const ev = lastEvent(db, picked.reading_id);
   assert.equal(ev.event, 'done');
   assert.equal(JSON.parse(ev.data).status, 'fallback');
-  // A follow-up is possible again.
-  assert.ok(app.followUp(user, picked.reading_id, { question: 'And then?' }, { tz: TZ }).reading_id);
 });
 
 test('a reading cut off by a restart is finished with the card meanings when the server starts', async () => {
   const now = clock();
-  // Claude never answers: the server "stops" mid-reading.
-  const hang = { ...fakeClaude(), stream: async function* () { await new Promise(() => {}); } };
-  const { app, user, db } = setup({ now, claude: hang });
+  const { app, user, db } = setup({ now });
   const picked = draw(app, user);
+  await app.settled(picked.reading_id);
+  // As if the server stopped mid-reading: still `streaming`, no `done` yet.
+  stopMidReading(db, picked.reading_id);
   assert.equal(app.getReading(user, picked.reading_id).status, 'streaming');
 
-  const restarted = createApp({ db, claude: fakeClaude({ text: NOC }), now });
+  const restarted = createApp({ db, now });
   const reading = restarted.getReading(restarted.userByToken(user.token), picked.reading_id);
   assert.equal(reading.status, 'fallback');
   assert.equal(lastEvent(db, picked.reading_id).event, 'done');

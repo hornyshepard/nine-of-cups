@@ -24,8 +24,6 @@
   const devElsewhere = location.protocol === 'file:' || (LOCAL_HOSTS.includes(location.hostname) && location.port !== '8880');
   const API = (localApi ?? (NATIVE ? CFG.nativeApi : devElsewhere ? 'http://localhost:8880' : '')) + '/api';
   const DEMO = qs.get('demo') === '1' || (NATIVE && !!CFG.nativeDemo);
-  // ?demo=1&debug=1 shows what the cards saw (the neutral frame); a demo server only.
-  const DEBUG = DEMO && qs.get('debug') === '1';
   const BRAND = 'nine_of_cups';
   const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
   const TOKEN_KEY = 'nine_of_cups.token';
@@ -390,7 +388,7 @@
     throw new ApiErr(0, { error: { code: 'store_missing', message: 'Plus is bought in the app. It is not on sale on the web yet.' } });
   }
 
-  const PLUS_GIVES = ['Five-card spreads', 'Three follow-ups on every reading', 'Plans for a month, and up to a year', 'Your whole history', 'Your month in cards'];
+  const PLUS_GIVES = ['Five-card spreads', 'Plans for a month, and up to a year', 'Your whole history', 'Your month in cards'];
   const PER = { week: 'a week', month: 'a month', year: 'a year' };
 
   // The Plus sheet. ✕ is there from the start, the price and the renewal sit next
@@ -508,9 +506,9 @@
   let pausedNoted = false;
 
   /* ---------- onboarding ---------- */
-  // Steps: three short intro screens, name, birth date, your cards, areas, style, and who reads the cards.
+  // Steps: three short intro screens, name, birth date, your cards, areas, and style.
   const onb = { step: 0, name: '', birth: '', areas: [], tone: 'gentle', reversals: false, profile: null };
-  const ONB_STEPS = 9;
+  const ONB_STEPS = 8;
 
   // The frame (counter, ring, button) is built once; only the inside of the ring
   // changes, coming in from a blur, as in the ring onboarding reference.
@@ -607,20 +605,13 @@
           <button data-tone="direct" aria-pressed="${onb.tone === 'direct'}">Plainly</button>
         </div>
         <div class="switch" style="width:100%;text-align:left;padding:4px 2px"><div><p class="h3">Reversed cards</p><p class="small">A blocked or inner side.</p></div>
-          <button class="toggle" role="switch" id="obRev" aria-checked="${onb.reversals}" aria-label="Reversed cards"></button></div>`);
+          <button class="toggle" role="switch" id="obRev" aria-checked="${onb.reversals}" aria-label="Reversed cards"></button></div>
+        ${legalLinks().length ? `<p class="small">${legalLinks().join(' · ')}</p>` : ''}`, { next: 'Start' });
       $$('[data-tone]', views.onb).forEach((b) => b.addEventListener('click', () => {
         onb.tone = b.dataset.tone;
         $$('[data-tone]', views.onb).forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.tone === onb.tone)));
       }));
       $('#obRev').addEventListener('click', (e) => { onb.reversals = !onb.reversals; e.currentTarget.setAttribute('aria-checked', String(onb.reversals)); });
-    } else if (s === 8) {
-      // App Store 5.1.2(i): say plainly that an AI from another company writes the readings, and ask first.
-      const links = legalLinks();
-      onbShell(`<p class="label">who reads your cards</p>
-        <h1 class="h2">Your readings are written by <em>an AI</em>.</h1>
-        <p class="small">We send your question, first name, sign, the cards of your birth date and the cards you draw to Claude, an AI by Anthropic. Only to write your reading, never for ads.</p>
-        <p class="small">No: the card meanings alone. Change it in You.</p>
-        ${links.length ? `<p class="small">${links.join(' · ')}</p>` : ''}`, { next: 'I agree', skip: 'No, use the card meanings' });
     }
 
     const next = $('#onbNext');
@@ -642,16 +633,16 @@
           return onbStep();
         }
       }
-      if (s === 8) return finish(true);
+      if (s === 7) return finish();
       onb.step++;
       onbStep();
     };
-    // The last step saves everything, with the yes or no to AI readings.
-    const finish = async (ai) => {
+    // The last step saves everything.
+    const finish = async () => {
       next.disabled = true;
       try {
         await ensureUser();
-        me = await api('PUT', '/me', { areas: onb.areas, tone: onb.tone, reversals: onb.reversals, onboarded: true, ai_consent: ai, ...(onb.birth && !onb.profile ? { birth_date: onb.birth } : {}) });
+        me = await api('PUT', '/me', { areas: onb.areas, tone: onb.tone, reversals: onb.reversals, onboarded: true, ...(onb.birth && !onb.profile ? { birth_date: onb.birth } : {}) });
       } catch (e) { next.disabled = false; return err(errorCopy(e)); }
       return openHome();
     };
@@ -664,7 +655,6 @@
       onb.step = 6;
       onbStep();
     };
-    if (s === 8) $('#onbSkip').onclick = () => finish(false);
     if (s === 3) $('#obName').addEventListener('keydown', (e) => { if (e.key === 'Enter') next.click(); });
   }
 
@@ -1029,11 +1019,15 @@
     views.read.innerHTML = `${header('<button class="link" id="rHome">Today</button>')}
       <div style="margin-top:20px" class="stack">
         <p class="label">${esc(kicker)} · ${esc(shortDate(r.date))}</p>
-        ${r.situation && (mode === 'question' || mode === 'planner') ? `<p class="lede"><em>${esc(r.situation)}</em></p>` : ''}
-        ${DEBUG ? '<p class="small" id="neutralDebug"></p>' : ''}
+        ${r.situation && mode === 'planner' ? `<p class="lede"><em>${esc(r.situation)}</em></p>` : ''}
       </div>
       ${mode === 'planner' ? `<div class="flow" id="rFlow">${cards.map((c, i) => `<div data-i="${i}">${face(c)}</div>`).join('')}</div>` : ''}
-      <h1 class="h1 title-in" data-f="TITLE" style="margin-top:14px">Reading the cards…</h1>
+      ${mode === 'question' && r.situation
+        // Ask: the question is the header; the cards' reading sits below it. No text answers the question itself.
+        ? `<h1 class="h1 asked" style="margin-top:14px"><em>${esc(r.situation)}</em></h1>
+      <p class="label" style="margin-top:10px">the cards say</p>
+      <p class="h2 title-in" data-f="TITLE">Reading the cards…</p>`
+        : '<h1 class="h1 title-in" data-f="TITLE" style="margin-top:14px">Reading the cards…</h1>'}
       ${sections}
       ${summary}
       <p class="label sec-title">together</p>
@@ -1050,18 +1044,7 @@
         <button class="pill" id="doIt" ${r.do_accepted ? 'disabled' : ''}>${r.do_accepted ? 'In your wish jar ✓' : "I'll do it"}</button>
       </section>
       <p class="note" id="status" style="margin-top:14px"></p>
-      <button class="link sm" id="rReport" style="justify-self:center;margin-top:6px">Report this reading</button>
-      ${mode === 'followup' ? '' : `
-      <p class="label sec-title">ask more</p>
-      <div class="stack" id="fuList"></div>
-      <section class="glass panel stack" id="fuBox" style="margin-top:12px">
-        <p class="h3">A follow-up question</p>
-        <p class="small">One more card, read with the cards you already have.</p>
-        <div class="glass field"><textarea id="fuQ" aria-label="Your follow-up question" maxlength="400" style="height:64px" placeholder="And what if I stay?"></textarea></div>
-        <p class="err" id="fuErr"></p>
-        <button class="pill ghost" id="fuGo">Draw one more card</button>
-        <p class="small" id="fuLeft"></p>
-      </section>`}`;
+      <button class="link sm" id="rReport" style="justify-self:center;margin-top:6px">Something off in this reading?</button>`;
     $('#rHome').onclick = openHome;
     $('#rReport').onclick = () => reportReading(r.id);
     if ($('#rFlow')) coverflow($('#rFlow'));
@@ -1081,9 +1064,9 @@
     items.forEach((el) => chapterIO.observe(el));
   }
 
-  // Fills [data-f] elements in `root`; the main reading skips follow-up blocks.
+  // Fills [data-f] elements in `root`.
   function fill(root, fields, live) {
-    $$('[data-f]', root).filter((el) => root !== views.read || !el.closest('.fu')).forEach((el) => {
+    $$('[data-f]', root).forEach((el) => {
       const k = el.dataset.f;
       // Plan, if-then and avoid come as one line per item.
       if (fields[k] && 'list' in el.dataset) {
@@ -1119,7 +1102,7 @@
     fill(views.read, fields, live);
     // Once the reading is over, a block whose field never came is hidden, not left as "…".
     if (status) {
-      $$('[data-block]', views.read).filter((el) => !el.closest('.fu')).forEach((el) => {
+      $$('[data-block]', views.read).forEach((el) => {
         el.hidden = !el.dataset.block.split(' ').some((k) => fields[k]);
       });
     }
@@ -1210,12 +1193,11 @@
         else if (event === 'field_end') { fields[data.label] = data.text; live = null; }
         else if (event === 'reset') {
           fields = {}; live = null;
-          $$('[data-f]', views.read).filter((el) => !el.closest('.fu')).forEach((el) => { el.textContent = ''; });
+          $$('[data-f]', views.read).forEach((el) => { el.textContent = ''; });
         } else if (event === 'done') {
           fields = { ...data.reading.fields };
           paint(fields, null, data.status);
           fxEnd(true);
-          if (DEBUG && data.reading.neutral_debug && $('#neutralDebug')) $('#neutralDebug').textContent = `The cards saw: ${data.reading.neutral_debug}`;
           return;
         }
         else if (event === 'error') { fxEnd(true); $('#status').textContent = 'The reading broke off. Open it again in a moment.'; return; }
@@ -1233,7 +1215,6 @@
         $('#status').innerHTML = `${esc(errorCopy(e))} <button class="link" id="statusRetry">Try again</button>`;
         $('#statusRetry').onclick = () => openReading(r.id);
       });
-      if (r.mode !== 'followup') wireFollowups(r, ctl);
       if (shown) { show('read'); onShown(); }
     };
     return {
@@ -1244,12 +1225,12 @@
     };
   }
 
-  // App Store 1.2: an AI reading can be reported. Reports land in the events table (reading_reported).
+  // A reading that reads wrong can be sent to us, so a bad pre-written text gets fixed. Reports land in the events table (reading_reported).
   function reportReading(id) {
     openSheet(`<button class="x" data-close aria-label="Close">✕</button>
       <h2 class="h2">Something <em>wrong</em> here?</h2>
-      <p class="small">If this reading is hurtful, unsafe or makes no sense, tell us. We read every report.</p>
-      <button class="pill wide" id="repGo">Report it</button>
+      <p class="small">If a line in this reading is hurtful, unsafe or makes no sense, tell us. We read every report and fix the text.</p>
+      <button class="pill wide" id="repGo">Send it to us</button>
       <button class="link" data-close style="justify-self:center">Cancel</button>`);
     $('#repGo').onclick = async () => {
       $('#repGo').disabled = true;
@@ -1281,84 +1262,6 @@
       toast('Your account is deleted.');
       openOnboarding(0);
     };
-  }
-
-  /* ---------- follow-up questions ---------- */
-  const fuBlock = (f) => `<section class="glass panel stack fu" data-id="${esc(f.id)}">
-      <p class="lede"><em>${esc(f.situation)}</em></p>
-      <div class="cardtext"><div class="cardwrap">${flipCard(f.cards[0])}</div><div class="body"><p class="label">the clarifier</p><p class="who">${esc(f.cards[0].name)}${f.cards[0].reversed ? ', reversed' : ''}</p><p class="txt" data-f="CARD_1"></p></div></div>
-      <p class="h2" data-f="TITLE"></p>
-      <p class="txt" data-f="READING"></p>
-      <ul class="list" data-f="IF_THEN" data-list></ul>
-      <div><p class="label">one thing to do</p><p class="txt" data-f="DO"></p></div>
-    </section>`;
-
-  // Streams one follow-up into its block (or fills it at once when it is done).
-  function playFollowup(el, f, ctl) {
-    const flip = $('.flip', el);
-    if (f.status !== 'streaming') { flip.classList.add('open'); fill(el, f.fields, null); return; }
-    setTimeout(() => flip.classList.add('open'), 250);
-    let fields = {};
-    let live = null;
-    streamReading(f.id, (event, data) => {
-      if (ctl.signal.aborted) return;
-      if (event === 'field_start') live = data.label;
-      else if (event === 'delta') { fields[data.label] = (fields[data.label] || '') + data.text; live = data.label; }
-      else if (event === 'field_end') { fields[data.label] = data.text; live = null; }
-      else if (event === 'reset') { fields = {}; $$('[data-f]', el).forEach((x) => { x.textContent = ''; }); }
-      else if (event === 'done') { fill(el, data.reading.fields, null); return; }
-      fill(el, fields, live);
-    }, ctl.signal).catch((e) => {
-      // Said, not hidden: an empty block looked like a reading that never came (audit 25 Nov 2026).
-      if (ctl.signal.aborted) return;
-      const txt = $('[data-f="READING"]', el);
-      if (!txt.textContent) txt.textContent = e?.code === 'offline' ? errorCopy(e) : 'This follow-up could not be loaded. Open the reading again to see it.';
-    });
-  }
-
-  function wireFollowups(r, ctl) {
-    const list = $('#fuList');
-    // Free: one follow-up. When it is used, the button opens Plus instead.
-    const left = (n, limit = r.followups_limit ?? 3) => {
-      const locked = SELL_PLUS && !n && limit < 3;
-      $('#fuLeft').textContent = locked ? 'Your free follow-up is used. Plus gives you three on every reading.'
-        : n ? `${n} of ${limit} follow-up${limit > 1 ? 's' : ''} left for this reading.` : 'No follow-ups left. Start a new reading for more.';
-      $('#fuGo').disabled = !n && !locked;
-      $('#fuQ').disabled = !n;
-      $('#fuGo').dataset.plus = locked ? '1' : '';
-      if (locked) $('#fuGo').innerHTML = 'Ask more with Plus <span class="spark">✦</span>';
-    };
-    for (const f of r.followups ?? []) {
-      list.insertAdjacentHTML('beforeend', fuBlock(f));
-      playFollowup(list.lastElementChild, f, ctl);
-    }
-    left(r.followups_left ?? 0);
-    $('#fuGo').onclick = async () => {
-      if ($('#fuGo').dataset.plus) return openPlus('followups_3', () => openReading(r.id));
-      const q = $('#fuQ').value.trim();
-      if (!q) { $('#fuErr').textContent = 'Write your follow-up first.'; return; }
-      $('#fuErr').textContent = '';
-      $('#fuGo').disabled = true;
-      try {
-        const res = await api('POST', `/readings/${r.id}/followups`, { question: q });
-        $('#fuQ').value = '';
-        const f = { id: res.reading_id, situation: q, cards: res.cards, status: 'streaming', fields: {} };
-        list.insertAdjacentHTML('beforeend', fuBlock(f));
-        const el = list.lastElementChild;
-        el.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' });
-        playFollowup(el, f, ctl);
-        celebrate(res.unlocks);
-        left(res.followups_left, r.followups_limit);
-      } catch (e) {
-        $('#fuGo').disabled = false;
-        if (e.code === 'plus_required') { left(0, 1); openPlus('followups_3', () => openReading(r.id)); return; }
-        $('#fuErr').textContent = e.code === 'reading_not_ready' ? 'Wait for the reading to finish first.' : e.code === 'followup_limit' ? e.message : errorCopy(e);
-      }
-    };
-  }
-
-  function openReading(id) {
-    beginReading(id).show();
   }
 
   /* ---------- deck ---------- */
@@ -1441,7 +1344,6 @@
         <p class="label sec-title">how the cards speak</p>
         <div class="glass seg" role="group" aria-label="Tone"><button data-tone="gentle" aria-pressed="${me.tone === 'gentle'}">Gently</button><button data-tone="direct" aria-pressed="${me.tone === 'direct'}">Plainly</button></div>
         <div class="switch" style="padding:10px 2px"><div><p class="h3">Reversed cards</p><p class="small">A blocked or inner side.</p></div><button class="toggle" role="switch" id="mRev" aria-checked="${me.reversals}" aria-label="Reversed cards"></button></div>
-        <div class="switch" style="padding:10px 2px"><div><p class="h3">Readings by AI</p><p class="small">Claude, an AI by Anthropic, writes your readings from your question, first name, sign, the cards of your birth date and the cards you draw. Off: the card meanings alone.</p></div><button class="toggle" role="switch" id="mAi" aria-checked="${me.ai_consent !== false}" aria-label="Readings by AI"></button></div>
         ${SELL_PLUS || isPlus() ? `<p class="label sec-title">plus</p>
         <section class="glass panel stack"><p class="h3">${isPlus() ? (me.trial ? 'Plus, free trial' : 'Plus') : 'Free'}</p>
           <p class="small">${isPlus() ? (me.trial ? `Your free trial ends on ${esc(longDate(me.renews_at ?? me.ends_at))}.` : me.renews_at ? `Renews on ${esc(longDate(me.renews_at))}.` : `Ends on ${esc(longDate(me.ends_at))}.`) : 'Your daily reading is free, always. Plus adds five-card spreads, longer plans and your whole history.'}</p>
@@ -1480,11 +1382,6 @@
     });
     $('#mIntro').onclick = () => openOnboarding(0);
     $('#mDelete').onclick = deleteAccount;
-    $('#mAi').addEventListener('click', (e) => {
-      const on = e.currentTarget.getAttribute('aria-checked') !== 'true';
-      e.currentTarget.setAttribute('aria-checked', String(on));
-      save({ ai_consent: on });
-    });
     if ($('#mPlus')) $('#mPlus').onclick = () => openPlus('me', openMe);
     const saveNotif = async (patch) => {
       try { me.notifications = await api('PUT', '/me/notifications', patch); toast('Saved'); } catch (e) { toast(esc(errorCopy(e))); }

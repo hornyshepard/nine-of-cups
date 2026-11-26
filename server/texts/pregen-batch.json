@@ -1,0 +1,24 @@
+{
+  "batches": [
+    {
+      "id": "msgbatch_01K2ocW1bFiPLSbQGXiRomfq",
+      "requests": 2808,
+      "model": "claude-opus-5-5",
+      "tones": [
+        "gentle",
+        "direct"
+      ],
+      "created": "2026-11-26T15:10:21.745Z"
+    },
+    {
+      "id": "msgbatch_014SZS5SAahKuFHXfvyBW7Gw",
+      "requests": 4,
+      "model": "claude-opus-5-5",
+      "tones": [
+        "gentle",
+        "direct"
+      ],
+      "created": "2026-11-26T15:19:34.419Z"
+    }
+  ]
+}

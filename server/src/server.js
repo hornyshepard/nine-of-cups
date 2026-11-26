@@ -9,8 +9,7 @@ const MAX_BODY = 16 * 1024;
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
-// New accounts per address. Each account gets free readings, and each reading is a call to
-// Claude, so accounts must not be free to make in bulk (audit of 17 Nov 2026: 200 in seconds).
+// New accounts per address, so accounts cannot be made in bulk (audit of 17 Nov 2026: 200 in seconds).
 // Generous enough for a family or an office behind one address. In memory: a restart resets it.
 export function rateLimiter({ perMinute = 5, perHour = 30, now = Date.now } = {}) {
   const hits = new Map();
@@ -56,7 +55,6 @@ const ROUTES = [
   ['GET', /^\/api\/readings\/([\w-]+)\/stream$/, 'stream'],
   ['GET', /^\/api\/readings\/([\w-]+)$/, 'getReading'],
   ['POST', /^\/api\/readings\/([\w-]+)\/do$/, 'acceptDo'],
-  ['POST', /^\/api\/readings\/([\w-]+)\/followups$/, 'followUp'],
   ['PUT', /^\/api\/readings\/([\w-]+)\/mood$/, 'setMood'],
   ['GET', /^\/api\/progress$/, 'progress'],
   // v3 (17 Nov 2026): asks, notifications, Plus, history.
@@ -223,7 +221,7 @@ async function handle(app, req, res, { corsOrigin, staticRoot, trustProxy, allow
     // The zone the person is in, as the server keeps it (it changes at most once a day).
     const sentTz = req.headers['x-timezone'];
     const zone = () => (sentTz && isValidTimezone(sentTz) ? app.zoneFor(user, sentTz) : user.tz || 'UTC');
-    const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'deleteMe', 'followUp', 'answerPrompt', 'getNotifications',
+    const ctx = ['pick', 'acceptDo', 'setMood', 'getMe', 'updateMe', 'deleteMe', 'answerPrompt', 'getNotifications',
       'updateNotifications', 'addDevice', 'notificationOpened', 'devPlus'].includes(match.name)
       ? { tz: zone() }
       : { ...context(req), tz: zone() };
@@ -237,7 +235,6 @@ async function handle(app, req, res, { corsOrigin, staticRoot, trustProxy, allow
       createDraw: () => app.createDraw(user, body, ctx),
       pick: () => app.pick(user, param, body, ctx),
       acceptDo: () => app.acceptDo(user, param),
-      followUp: () => app.followUp(user, param, body, ctx),
       setMood: () => app.setMood(user, param, body),
       progress: () => app.progress(user, ctx),
       answerPrompt: () => app.answerPrompt(user, param, body),
@@ -251,7 +248,7 @@ async function handle(app, req, res, { corsOrigin, staticRoot, trustProxy, allow
       history: () => app.history(user, ctx),
       recap: () => app.recap(user, { ...ctx, month: new URL(req.url, 'http://x').searchParams.get('month') ?? undefined }),
     }[match.name]();
-    return send(res, match.name === 'createDraw' || match.name === 'followUp' ? 201 : 200, result);
+    return send(res, match.name === 'createDraw' ? 201 : 200, result);
   } catch (err) {
     if (err instanceof ApiError && !res.headersSent) {
       return send(res, err.status, { error: { code: err.code, message: err.message, ...err.extra } });

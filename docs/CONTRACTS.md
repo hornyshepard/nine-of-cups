@@ -2,6 +2,8 @@
 
 Built in `server/` (how to run it: `server/README.md`). The client is in `client/`.
 
+**Since 26 Nov 2026 the server calls no AI** (see "v5: readings written ahead of time" at the end). Parts below that describe Claude, the neutral frame, follow-ups or `ai_consent` are kept for history and marked *removed*.
+
 These contracts match the screen list from the design chat (Ask → Draw → Reading → Progress). All three brands (Nine of Cups, Bad Star, lull) use the same API. The brand changes only the config, the spread and the reading fields.
 
 ## Basics
@@ -18,7 +20,7 @@ These contracts match the screen list from the design chat (Ask → Draw → Rea
 | `draw_expired` | 410 | starts a new draw |
 | `not_found` | 404 | the reading or draw is gone, back to Ask |
 | `rate_limited` | 429 | "try again in a moment": `POST /users` from one address, more than 5 a minute or 30 an hour (`Retry-After: 60`) |
-| `daily_limit` | 429 | shows the message: the reading budget is used (free: 2 planners in 24 hours; everyone: 10 new readings in 24 hours, follow-ups not counted) |
+| `daily_limit` | 429 | shows the message: the reading budget is used (free: 2 planners in 24 hours; everyone: 10 new readings in 24 hours) |
 | `server_error` | 500 | retry |
 
 - An `invalid_input` about one field also carries `field` (`situation`, `topic`, `slots`, `mood`, `landed`, `name`).
@@ -110,8 +112,8 @@ event: error         data: {"code":"server_error"}   // only if the server itsel
   - lull: `TITLE, CARD_1, READING, ASK`.
 - The `status` on `done` sets the screen state:
   - `complete`: **done**.
-  - `partial`: the model stopped early. The missing fields are filled from the card meanings (**cut short**).
-  - `fallback`: Claude refused or failed. The whole text is built from the card meanings (**refused or failed**).
+  - `partial`: some written pieces were missing; those fields are filled from the card meanings (**cut short**).
+  - `fallback`: no written texts were found. The whole text is built from the card meanings (**refused or failed**).
 - Text rules are enforced on the server, in the prompt and in a check after:
   - same language as `situation`;
   - for reflection only;
@@ -225,7 +227,7 @@ v1 still works unchanged: a draw without `mode` is the brand's old spread. Nine 
 
 ### Reading fields per mode
 - Every card is read on its own: `CARD_1` … `CARD_n`, one per position.
-- **The neutral frame** (15 Nov 2026): before a `question`, a planner note or a follow-up is read, the server rewrites it once, out of sight. The facts stay; the emotional charge, the presuppositions, and yes/no, "when" and someone-else framings go. The reading prompt sees only this neutral form and is told never to mirror the person's mood, so the same situation gets the same kind of answer however it was asked. The rewrite is stored on the reading (`neutral`) and never returned to the client; the client shows the person's own words. If the rewrite call fails, a local clean-up strips the loudest charge words. `FOCUS` is gone.
+- *Removed 26 Nov 2026.* **The neutral frame** (15 Nov 2026): before a `question`, a planner note or a follow-up is read, the server rewrites it once, out of sight. The facts stay; the emotional charge, the presuppositions, and yes/no, "when" and someone-else framings go. The reading prompt sees only this neutral form and is told never to mirror the person's mood, so the same situation gets the same kind of answer however it was asked. The rewrite is stored on the reading (`neutral`) and never returned to the client; the client shows the person's own words. If the rewrite call fails, a local clean-up strips the loudest charge words. `FOCUS` is gone.
 - `planner` has one `AREA_<AREA>` per area (e.g. `AREA_LOVE`): a recommendation for that part of life over the period.
 - Then `READING` (the spread as a whole) and `DO` (one step).
 - `GIST`: the whole reading in one plain sentence (shown first, under the title).
@@ -234,7 +236,7 @@ v1 still works unchanged: a draw without `mode` is the brand's old spread. Nine 
 - The text is written short and plain on purpose: sentences under 15 words, no tarot jargon, about the person's own words.
 - `GET /api/readings/{id}` also returns `mode`, `areas`, `period`.
 
-### Follow-up questions: `POST /api/readings/{id}/followups`
+### Follow-up questions: `POST /api/readings/{id}/followups` (*removed 26 Nov 2026*: the route is gone, readings have no `followups`)
 - Sends `{ "question": "..." }` (1-400 characters), on a finished reading. Returns `201 { reading_id, parent_id, followups_left, cards: [Card], unlocks }`.
 - One clarifier card is drawn from the cards not already on the table (`role: "clarifier"`), and read with the earlier cards and answer as context.
 - Up to 3 per reading (`409 followup_limit`). Before the first reading finishes: `409 reading_not_ready`. A follow-up of a follow-up hangs on the same first reading.
@@ -285,11 +287,10 @@ Each write returns `unlocks: [Event]` for the events the screen should celebrate
 From the product plan of 16 Nov 2026 and Dumitru's comments on it. v1 and v2 calls work unchanged.
 
 ### What is free and what is Plus
-- The daily reading is always free. Free also has: 1 and 3 cards, one follow-up per reading, planners for today and a week, the last 30 days of history, the counts of the month.
-- Plus adds the entitlements `five_cards`, `followups_3`, `planner_long` (month, 3, 6, 12 months), `history_full`, `month_recap`.
+- The daily reading is always free. Free also has: 1 and 3 cards, planners for today and a week, the last 30 days of history, the counts of the month.
+- Plus adds the entitlements `five_cards`, `planner_long` (month, 3, 6, 12 months), `history_full`, `month_recap`.
 - A free call to a Plus part returns `402 plus_required` with `entitlement`. The screen opens the Plus sheet.
 - `GET /api/today` and `GET /api/me` now also return `plan` (`free | plus`), `entitlements`, `trial`, `renews_at`, `ends_at`.
-- `GET /api/readings/{id}` returns `followups_limit` (1 or 3) next to `followups_left`.
 
 ### `GET /api/plus`
 `{ plan, entitlements, trial, renews_at, ends_at, currency: "EUR", products: [{ id, period, price, trial_days }], offer, free }`
@@ -327,7 +328,7 @@ RevenueCat's webhook. `Authorization` must carry `BILLING_WEBHOOK_SECRET` (witho
 ### Streak
 - One free pause a week: a single missed day keeps the streak when no other pause was used in the 7 days before. New event `streak_paused` (`streak`, `pauses_left`); `GET /api/today` returns `pauses_left`. Two missed days, or a second gap within the week, still give `streak_broken`. The screen says "A new streak starts today." without the number lost.
 
-### Cost per reading
+### Cost per reading (*removed 26 Nov 2026*: no model is called; the columns stay empty)
 - Each reading stores `model`, `input_tokens`, `output_tokens`, `cache_read_tokens` (internal, not returned). The system prompt is cached.
 - Models per route (`server/.env`): `MODEL_FREE`, `MODEL_PLUS`, `MODEL_DEEP` (five cards, planners of a month or longer), `MODEL_NEUTRAL`. All default to `claude-opus-5-5` until the blind test (`server/scripts/blind-test.js`, a dry run unless `--run`) decides.
 
@@ -340,6 +341,17 @@ From the App Store review of 18 Nov 2026 (`docs/APP-STORE-REVIEW-2026-11-18.md`)
 
 - `DELETE /api/me`: deletes the account and every row stored for it (readings, their events, draws, titles, asks, devices, notifications, events). Returns `{ ok: true }`; the token stops working at once. A store subscription is not cancelled; the app says so before deleting.
 - `name` is optional in `POST /api/users` and `PUT /api/me`: 0 to 40 characters. An empty name stays out of the prompt.
-- `PUT /api/me` takes `ai_consent: true | false`; `GET /api/me` returns `ai_consent`. `false` means readings never reach Claude: they come from the card meanings (`status: "fallback"`). The first yes is stored in `users.ai_consent_at`.
+- *Removed 26 Nov 2026:* `PUT /api/me` took `ai_consent: true | false`; `GET /api/me` returns `ai_consent`. `false` means readings never reach Claude: they come from the card meanings (`status: "fallback"`). The first yes is stored in `users.ai_consent_at`.
 - `GET|PUT /api/me/notifications` has `offers` (default `false`). The personal offer goes out by push only when it is `true`.
 - `POST /api/events` also takes `reading_reported` with `{ reading_id }` ("Report this reading").
+
+## v5: readings written ahead of time (26 Nov 2026)
+
+- The server calls no AI and needs no API key. Every reading is put together from texts written once by `server/scripts/pregen.js` (Message Batches) and stored in `server/texts/<tone>.json`.
+- A text exists per card × upright/reversed × tone (`gentle`, `direct`) × area (`general` and the 8 areas) × position role. Positions with the same role share a text ("what helps" and "what you can do" are both `advice`).
+- Which area: a planner's area cards use their own area; a `question` with topic `love` or `work` uses it; everything else uses `general`.
+- The whole reading comes from the leading card (the `advice` card, else the `theme`, else the last card): `TITLE`, `GIST`, `PLAN`, `DO`. `READING` joins a line from the first card and the lead. `IF_THEN` and `AVOID` take a line from the card in the way (`obstacle`) and one from the lead. `AREA_<AREA>` is the tip of that area's "your move" card. `HOUR`, `ASK` and lull's three-line `READING` always come from the card meanings.
+- The events of a reading (`field_start`, `delta`, `field_end`, `done`) still go out in order, so the stream contract is unchanged; they arrive at once.
+- A question that mentions self-harm, abuse or danger (English and Romanian words, `server/src/safety.js`) is not read: every field points to emergency services, a crisis line and a person they trust.
+- Removed: `POST /api/readings/{id}/followups`, `followups`, `followups_left`, `followups_limit` on readings, the `followups_3` entitlement, `ai_consent` on `/me` (an older app may still send it; it is ignored), `neutral_debug`, `DAILY_OUTPUT_TOKENS`, `MODEL_*`.
+- `reading_reported` stays: the app's "Something off in this reading?" sends it, so a wrong text can be fixed.
