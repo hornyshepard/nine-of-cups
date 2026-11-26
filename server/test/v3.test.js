@@ -131,6 +131,29 @@ test('the offer shows in /today and /plus until its deadline', async () => {
   assert.equal(app.today(user, ctx).offer, null);
 });
 
+test('a former subscriber gets no free trial and no offer (audit 25 Nov 2026, item 11)', async () => {
+  const { app, user, now, db } = setup({ claude: fakeClaude({ text: NOC }) });
+  givePlus(db, user.id, now, { days: -1 }); // Plus ran out yesterday
+  app.updateMe(user, { onboarded: true }, { tz: TZ });
+  app.updateNotifications(user, { daily: '08:00' });
+  for (let i = 0; i < 7; i++) { await readOnce(app, user, 'nine_of_cups'); now.days(1); }
+  const shown = [];
+  for (let i = 0; i < 5; i++) {
+    const t = app.today(user, ctx);
+    assert.equal(t.offer, null);
+    if (t.prompt) { shown.push(t.prompt.type); app.answerPrompt(user, t.prompt.id, { answer: 'dismissed' }); }
+    now.days(1);
+  }
+  assert.ok(!shown.includes('offer'), shown.join(', '));
+  const info = app.plusInfo(user, ctx);
+  assert.equal(info.plan, 'free');
+  assert.equal(info.offer, null);
+  assert.ok(info.products.every((p) => !p.trial_days));
+  // Someone who never had Plus still sees the trial.
+  const other = app.userByToken(app.createUser({ name: 'Bo' }, { tz: TZ }).token);
+  assert.ok(app.plusInfo(other, ctx).products.some((p) => p.trial_days));
+});
+
 test('the store webhook sets and ends Plus; it needs the secret', () => {
   const { app, user, now } = setup();
   process.env.BILLING_WEBHOOK_SECRET = 'shh';

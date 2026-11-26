@@ -39,9 +39,12 @@ export function localHour(ms, tz) {
   return localParts(ms, tz).hour;
 }
 
-// The app day ("YYYY-MM-DD") that the instant `ms` belongs to.
+// The app day ("YYYY-MM-DD") that the instant `ms` belongs to. Read from the wall clock, so the day
+// starts at 04:00 on daylight-saving days too (audit 25 Nov 2026: taking 4 hours off the instant
+// made it start at 03:00 or 05:00 on those days).
 export function appDay(ms, tz) {
-  return localParts(ms - DAY_STARTS_AT_HOUR * 3600_000, tz).date;
+  const { date, hour } = localParts(ms, tz);
+  return hour < DAY_STARTS_AT_HOUR ? addDays(date, -1) : date;
 }
 
 export function addDays(day, n) {

@@ -7,4 +7,8 @@ window.NINE_CONFIG = {
   privacyUrl: '', // a public page that names Anthropic and says how to delete the account
   termsUrl: '',
   supportEmail: '',
+  // The first version has no purchases and no push (audit 25 Nov 2026): Plus is not offered,
+  // and nothing asks for or promises a reminder. Turn on once RevenueCat / APNs are wired.
+  plus: false,
+  reminders: false,
 };

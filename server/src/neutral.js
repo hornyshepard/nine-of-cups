@@ -38,17 +38,17 @@ export function roughNeutral(text) {
   return text.replace(LOUD, '').replace(/[!]+/g, '.').replace(/\s{2,}/g, ' ').trim();
 }
 
-// Returns { question, area, charge, source: 'model' | 'rough' }.
+// Returns { question, area, charge, source: 'model' | 'rough' }, and the call's `usage` when the model answered.
 export async function neutralize({ claude, text, mode }) {
   const kind = { question: 'a question', planner: 'a note for a reading about the time ahead', followup: 'a follow-up question' }[mode] ?? 'a question';
   try {
-    const out = await claude.complete({
+    const { data: out, usage } = await claude.complete({
       system: SYSTEM,
       user: `The person wrote ${kind}:\n\n${text}`,
       schema: NEUTRAL_SCHEMA,
     });
     if (out && typeof out.question === 'string' && out.question.trim()) {
-      return { question: out.question.trim(), area: out.area, charge: out.charge, source: 'model' };
+      return { question: out.question.trim(), area: out.area, charge: out.charge, source: 'model', usage };
     }
   } catch {
     // fall through to the local net

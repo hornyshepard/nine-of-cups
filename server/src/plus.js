@@ -50,6 +50,13 @@ export function isPlus(user, nowMs) {
   return !!user.plus_until && user.plus_until > nowMs;
 }
 
+// Apple gives the free trial and the intro offer only to someone who never subscribed
+// (audit 25 Nov 2026). plus_product is set on the first purchase and stays after Plus ends.
+export const everSubscribed = (user) => !!user.plus_product;
+
+// The products to show this person: without the free trial once they have subscribed before.
+export const productsFor = (user) => (everSubscribed(user) ? priceSet().map((p) => ({ ...p, trial_days: 0 })) : priceSet());
+
 export const entitlementsOf = (user, nowMs) => (isPlus(user, nowMs) ? ENTITLEMENTS : []);
 
 export function planOut(user, nowMs) {
@@ -66,7 +73,7 @@ export function planOut(user, nowMs) {
 // RevenueCat webhook events → the user's plan. Returns the update and the
 // analytics event to log, or null when the event changes nothing.
 // https://www.revenuecat.com/docs/integrations/webhooks/event-types-and-fields
-export function planFromStoreEvent(ev) {
+export function planFromStoreEvent(ev, nowMs = Date.now()) {
   const until = Number(ev.expiration_at_ms) || null;
   const trial = ev.period_type === 'TRIAL' ? 1 : 0;
   switch (ev.type) {
@@ -79,7 +86,12 @@ export function planFromStoreEvent(ev) {
     case 'NON_RENEWING_PURCHASE':
       return { set: { plus_until: until, plus_trial: 0, plus_product: ev.product_id, plus_renews: 0 }, event: 'plus_started' };
     case 'CANCELLATION':
+      // A refund (Apple's support refunded it) ends Plus now; a plain cancel lets the paid period run out.
+      if (ev.cancel_reason === 'CUSTOMER_SUPPORT') return { set: { plus_until: Math.min(until ?? nowMs, nowMs), plus_renews: 0, plus_trial: 0 }, event: 'plus_refunded' };
       return { set: { plus_renews: 0 }, event: 'plus_cancelled' };
+    case 'BILLING_ISSUE':
+      // The store keeps trying to charge during the grace period, and Plus stays on until it ends.
+      return ev.grace_period_expiration_at_ms ? { set: { plus_until: Number(ev.grace_period_expiration_at_ms) }, event: 'plus_billing_issue' } : null;
     case 'EXPIRATION':
       return { set: { plus_until: until, plus_renews: 0, plus_trial: 0 }, event: 'plus_expired' };
     default:

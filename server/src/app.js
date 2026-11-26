@@ -1,15 +1,16 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import { hashToken } from './db.js';
 import { EventEmitter } from 'node:events';
 import { BRANDS, MOODS, TOPICS, LULL_STEP_NAMES, RANKS } from './brands.js';
 import { DECK, SUITS, CARD_BY_ID, REVERSED_CHANCE, drawCards } from './deck.js';
 import { appDay, addDays, daysBetween, localHour } from './days.js';
-import { generateReading, spreadOf } from './reading.js';
+import { generateReading, spreadOf, fallbackFields } from './reading.js';
 import { neutralize } from './neutral.js';
 import { zodiacOf, decanCard, birthCards, yearCard, parseBirthDate } from './astro.js';
 import { MODES, AREAS, PERIODS, SIZES, buildSpread } from './spreads.js';
 import { titlesOnPick, titlesOnDo, titlesOnCheckin, TITLES } from './titles.js';
 import { MODELS } from './claude.js';
-import { FREE_LIMITS, OFFER, isPlus, planOut, priceSet, planFromStoreEvent } from './plus.js';
+import { CURRENCY, FREE_LIMITS, OFFER, isPlus, everSubscribed, planOut, priceSet, productsFor, planFromStoreEvent } from './plus.js';
 import { choosePrompt, activeOffer, ANSWERS } from './arbiter.js';
 
 export class ApiError extends Error {
@@ -30,7 +31,9 @@ const TZ_CHANGE_MS = DAY_MS;
 const id = (prefix) => `${prefix}_${randomBytes(9).toString('base64url')}`;
 
 // The core of the API, without HTTP. `now` and `random` are injectable for tests.
-export function createApp({ db, claude, demo = false, now = () => Date.now(), random = Math.random }) {
+// `dailyOutputTokens`: the most output tokens the whole server may spend in any 24 hours;
+// past it every reading comes from the card meanings (audit 25 Nov 2026). Unset: no cap.
+export function createApp({ db, claude, demo = false, now = () => Date.now(), random = Math.random, dailyOutputTokens = null }) {
   const claudeClient = claude;
   const live = new EventEmitter();
   live.setMaxListeners(0);
@@ -148,12 +151,12 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     const user = { id: id('u'), token: randomBytes(24).toString('base64url') };
     // Reversals start off: many readers skip them, and onboarding asks.
     q('INSERT INTO users (id, token, name, created_at, joined_day, reversals, tz, tz_set_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)')
-      .run(user.id, user.token, name.trim(), now(), appDay(now(), tz), tz, now());
+      .run(user.id, hashToken(user.token), name.trim(), now(), appDay(now(), tz), tz, now());
     return { user_id: user.id, token: user.token };
   }
 
   function userByToken(token) {
-    return token ? q('SELECT * FROM users WHERE token = ?').get(token) : undefined;
+    return token ? q('SELECT * FROM users WHERE token = ?').get(hashToken(token)) : undefined;
   }
 
   // The person's time zone decides which day it is. It is kept on the person and changes at most
@@ -187,7 +190,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       tone: user.tone ?? 'gentle',
       reversals: user.reversals !== 0,
       onboarded: !!user.onboarded_at,
-      ai_consent: !user.ai_declined,
+      ai_consent: !!user.ai_consent_at, // only a recorded yes counts; no answer yet is not a yes (5.1.2)
     };
   }
 
@@ -205,10 +208,10 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     }
     if ('birth_date' in body) {
       if (body.birth_date !== null && !parseBirthDate(body.birth_date)) {
-        throw new ApiError(400, 'invalid_input', 'birth_date must be YYYY-MM-DD or null.', { field: 'birth_date' });
+        throw new ApiError(400, 'invalid_input', 'Enter your birth date as a full date.', { field: 'birth_date' });
       }
       if (body.birth_date && body.birth_date > appDay(now(), tz)) {
-        throw new ApiError(400, 'invalid_input', 'birth_date cannot be in the future.', { field: 'birth_date' });
+        throw new ApiError(400, 'invalid_input', 'Your birth date cannot be in the future.', { field: 'birth_date' });
       }
       set.birth_date = body.birth_date;
     }
@@ -252,10 +255,13 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       }));
   }
 
-  function today(user, { brand, tz }) {
+  function today(user, { brand, tz, demo: isDemo = false }) {
     const day = appDay(now(), tz);
     const readings = readingsOf(user, brand);
     const todays = readings.find((r) => r.day === day && !r.demo && isDaily(r));
+    // The same check the draw makes, so Home never offers a reading the draw then refuses (audit 25 Nov 2026).
+    let canRead = true;
+    try { assertCanRead(user, brand, tz, isDemo); } catch (err) { if (!(err instanceof ApiError)) throw err; canRead = false; }
     let pending = null;
     if (brand === 'bad_star') {
       const y = readings.findLast((r) => r.day === addDays(day, -1) && !r.demo && r.landed === null);
@@ -269,13 +275,13 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       joined_at: user.joined_day,
       streak: streakOf(countedDays(readings), day),
       pauses_left: streakInfo(countedDays(readings), day).pauses_left,
-      readings_left: todays ? 0 : 1,
+      readings_left: canRead ? 1 : 0,
       today_reading: todays ? readingOut(todays) : null,
       pending_checkin: pending,
       plans: activePlans(readings, day),
       ...planOut(userRow(user.id), now()),
       prompt: promptFor(userRow(user.id), brand, day, readings),
-      offer: activeOffer(promptHistory(user, brand), now(), plusNow(user.id)),
+      offer: activeOffer(promptHistory(user, brand), now(), userRow(user.id)),
       notifications_paused: !!userRow(user.id).notif_paused,
     };
   }
@@ -304,9 +310,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     if (isDemo) return;
     const day = appDay(now(), tz);
     const readings = readingsOf(user, brand).filter((r) => !r.demo);
-    const lastDay = q("SELECT COUNT(*) AS n FROM readings WHERE user_id = ? AND demo = 0 AND (mode IS NULL OR mode != 'followup') AND created_at > ?")
-      .get(user.id, now() - DAY_MS).n;
-    if (lastDay >= READINGS_PER_DAY) throw dailyLimit();
+    assertBudget(user);
     if (mode !== 'planner') {
       const existing = readings.find((r) => r.day === day && isDaily(r));
       if (existing) throw new ApiError(409, 'already_read_today', 'You already had your reading today.', { reading_id: existing.id });
@@ -320,9 +324,18 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       throw new ApiError(409, 'already_planned', `You already read ${PERIODS[period].label} for ${plan.areas.join(', ')}. It runs until ${plan.until}.`, { reading_id: plan.reading_id, until: plan.until });
     }
     if (!plusNow(user.id)) {
-      const plans = readings.filter((r) => r.mode === 'planner' && now() - r.created_at < DAY_MS).length;
+      // Across brands: each brand is the same Claude bill (audit 25 Nov 2026).
+      const plans = q("SELECT COUNT(*) AS n FROM readings WHERE user_id = ? AND demo = 0 AND mode = 'planner' AND created_at > ?")
+        .get(user.id, now() - DAY_MS).n;
       if (plans >= FREE_LIMITS.planners_per_day) throw dailyLimit();
     }
+  }
+
+  // Every reading, follow-ups included and across all brands, is a call to Claude (audit 25 Nov 2026).
+  function assertBudget(user) {
+    const lastDay = q('SELECT COUNT(*) AS n FROM readings WHERE user_id = ? AND demo = 0 AND created_at > ?')
+      .get(user.id, now() - DAY_MS).n;
+    if (lastDay >= READINGS_PER_DAY) throw dailyLimit();
   }
 
   const dailyLimit = () => new ApiError(429, 'daily_limit', "That's all the readings for today. The cards will be here tomorrow.");
@@ -465,34 +478,65 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     live.emit(readingId, { seq, event, data });
   }
 
-  // Someone who said no to AI readings never reaches Claude: the reading comes from the card meanings.
+  // Someone who said no to AI readings (or has not said yes) never reaches Claude: the reading comes from the card meanings.
   const NO_AI = {
     complete: async () => { throw new Error('no AI: the person said no'); },
     stream: async function* stream() { throw new Error('no AI: the person said no'); },
   };
 
+  function overSpend() {
+    if (!dailyOutputTokens) return false;
+    const spent = q('SELECT COALESCE(SUM(output_tokens), 0) AS n FROM readings WHERE created_at > ?').get(now() - DAY_MS).n;
+    if (spent < dailyOutputTokens) return false;
+    console.error(`daily output budget reached (${spent} of ${dailyOutputTokens} tokens): readings use the card meanings`);
+    return true;
+  }
+
   function startGeneration(user, reading) {
-    const declined = !!q('SELECT ai_declined FROM users WHERE id = ?').get(user.id)?.ai_declined;
-    const claude = declined ? NO_AI : claudeClient;
+    // Claude only after a recorded yes: someone who said no, or has not answered yet, gets the card meanings.
+    const declined = !q('SELECT ai_consent_at FROM users WHERE id = ?').get(user.id)?.ai_consent_at;
+    const claude = declined || overSpend() ? NO_AI : claudeClient;
+    let rewriteUsage = null;
     const done = (async () => {
       // The neutral frame: the reading only ever sees the calm, fact-only form of what they wrote.
       if (reading.situation && ['question', 'planner', 'followup'].includes(reading.mode)) {
-        reading.neutral = await neutralize({ claude, text: reading.situation, mode: reading.mode });
+        const { usage, ...neutral } = await neutralize({ claude, text: reading.situation, mode: reading.mode });
+        reading.neutral = neutral;
+        rewriteUsage = usage ?? null;
         q('UPDATE readings SET neutral = ? WHERE id = ?').run(JSON.stringify(reading.neutral), reading.id);
       }
       const result = await generateReading({ claude, reading, model: modelFor(user, reading), emit: (e, d) => storeEvent(reading.id, e, d) });
       if (result.error && !declined) console.error('claude call failed, using the card meanings:', reading.id, result.error.message);
-      const u = result.usage ?? {};
+      // The tokens of a reading include its neutral rewrite, so the daily cap counts both (audit 25 Nov 2026).
+      const add = (k) => (result.usage?.[k] == null && rewriteUsage?.[k] == null ? null : (result.usage?.[k] ?? 0) + (rewriteUsage?.[k] ?? 0));
+      const u = { input_tokens: add('input_tokens'), output_tokens: add('output_tokens'), cache_read_tokens: add('cache_read_tokens') };
       q('UPDATE readings SET fields = ?, status = ?, model = ?, input_tokens = ?, output_tokens = ?, cache_read_tokens = ? WHERE id = ?')
         .run(JSON.stringify(result.fields), result.status, result.model ?? null, u.input_tokens ?? null, u.output_tokens ?? null, u.cache_read_tokens ?? null, reading.id);
       const full = readingOut(ownReading(user, reading.id));
       logEvent(user, reading.brand, 'reading_completed', { reading_id: reading.id, status: result.status });
       storeEvent(reading.id, 'done', { status: result.status, reading: full });
     })().catch((err) => {
-      console.error('reading generation failed', reading.id, err);
-      storeEvent(reading.id, 'error', { code: 'server_error' });
+      console.error('reading generation failed, using the card meanings:', reading.id, err);
+      finishWithMeanings(reading.id);
     });
     generations.set(reading.id, done);
+    // Both shrink again once the reading is written (audit 25 Nov 2026: they only grew).
+    done.finally(() => { if (generations.get(reading.id) === done) generations.delete(reading.id); deletedReadings.delete(reading.id); });
+  }
+
+  // A reading that failed, or was cut off by a restart, ends with the card meanings and a `done`
+  // event. Otherwise it stays `streaming` for good: the spinner never ends and follow-ups are refused.
+  function finishWithMeanings(readingId) {
+    try {
+      const row = q("SELECT * FROM readings WHERE id = ? AND status = 'streaming'").get(readingId);
+      if (!row || deletedReadings.has(readingId)) return;
+      const r = rowToReading(row);
+      q("UPDATE readings SET fields = ?, status = 'fallback' WHERE id = ?").run(JSON.stringify(fallbackFields(r)), readingId);
+      storeEvent(readingId, 'done', { status: 'fallback', reading: readingOut(rowToReading(q('SELECT * FROM readings WHERE id = ?').get(readingId))) });
+    } catch (err) {
+      console.error('could not finish the reading', readingId, err);
+      storeEvent(readingId, 'error', { code: 'server_error' });
+    }
   }
   const generations = new Map();
   const deletedReadings = new Set();
@@ -543,6 +587,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     if (earlier.length >= MAX_FOLLOWUPS) {
       throw new ApiError(409, 'followup_limit', `A reading takes up to ${MAX_FOLLOWUPS} follow-up questions. Start a new reading for more.`);
     }
+    if (!root.demo) assertBudget(user);
     const profile = profileOf(q('SELECT * FROM users WHERE id = ?').get(user.id), tz);
     const onTable = new Set([...root.cards, ...earlier.flatMap((f) => f.cards)].map((c) => c.id));
     // Drawn from what is left of the deck, never a card already on the table.
@@ -735,7 +780,8 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
 
   // ---------- notifications ----------
 
-  const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
+  // A string check first: RegExp.test turns ['08:00'] into "08:00" and lets an array through (audit 25 Nov 2026).
+  const isTime = (t) => typeof t === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t);
 
   function notifPrefs(user) {
     const [from, to] = (user.notif_quiet ?? '21:00-08:00').split('-');
@@ -752,7 +798,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
   function updateNotifications(user, body, { brand = 'nine_of_cups' } = {}) {
     const set = {};
     if ('daily' in body) {
-      if (body.daily !== null && !TIME.test(body.daily)) throw new ApiError(400, 'invalid_input', 'daily must be "HH:MM" or null.', { field: 'daily' });
+      if (body.daily !== null && !isTime(body.daily)) throw new ApiError(400, 'invalid_input', 'daily must be "HH:MM" or null.', { field: 'daily' });
       set.notif_daily = body.daily;
       if (body.daily) set.notif_paused = 0; // turning reminders on again lifts the automatic pause
     }
@@ -764,7 +810,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     }
     if ('quiet' in body) {
       const qv = body.quiet;
-      if (!Array.isArray(qv) || qv.length !== 2 || !qv.every((t) => TIME.test(t))) throw new ApiError(400, 'invalid_input', 'quiet must be ["HH:MM", "HH:MM"].', { field: 'quiet' });
+      if (!Array.isArray(qv) || qv.length !== 2 || !qv.every(isTime)) throw new ApiError(400, 'invalid_input', 'quiet must be ["HH:MM", "HH:MM"].', { field: 'quiet' });
       set.notif_quiet = qv.join('-');
     }
     if ('paused' in body) {
@@ -800,26 +846,53 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     const fresh = userRow(user.id);
     return {
       ...planOut(fresh, now()),
-      currency: 'EUR',
-      products: priceSet(),
-      offer: activeOffer(promptHistory(user, brand), now(), isPlus(fresh, now())),
+      currency: CURRENCY, // the list prices; the app shows the store's own prices when it has them
+      products: productsFor(fresh),
+      offer: activeOffer(promptHistory(user, brand), now(), fresh),
       free: FREE_LIMITS,
     };
   }
+
+  // Compared in constant time (audit 25 Nov 2026), so the answer time does not leak the secret.
+  const sameSecret = (given, secret) => {
+    const a = Buffer.from(String(given)); const b = Buffer.from(secret);
+    return a.length === b.length && timingSafeEqual(a, b);
+  };
 
   // The store's webhook (RevenueCat): Authorization must carry BILLING_WEBHOOK_SECRET.
   function billingWebhook(body, authorization) {
     const secret = process.env.BILLING_WEBHOOK_SECRET;
     if (!secret) throw new ApiError(404, 'not_found', 'No such endpoint.');
-    if (authorization !== secret && authorization !== `Bearer ${secret}`) throw new ApiError(401, 'unauthorized', 'Bad webhook secret.');
+    if (!sameSecret(authorization.replace(/^Bearer\s+/i, ''), secret)) throw new ApiError(401, 'unauthorized', 'Bad webhook secret.');
     const ev = body?.event;
+    if (ev?.type === 'TRANSFER') return transferPlus(ev);
     if (!ev || typeof ev.app_user_id !== 'string') throw new ApiError(400, 'invalid_input', 'event.app_user_id is missing.');
     const user = userRow(ev.app_user_id);
     if (!user) return { ok: true, ignored: 'unknown user' }; // anonymous store ids before the app logs in
-    const change = planFromStoreEvent(ev);
+    // The store may send an event twice, and not in order (audit 25 Nov 2026).
+    if (ev.id && q('SELECT 1 FROM billing_events WHERE id = ?').get(String(ev.id))) return { ok: true, ignored: 'duplicate' };
+    const at = Number(ev.event_timestamp_ms) || null;
+    if (at && user.plus_event_at && at < user.plus_event_at) return { ok: true, ignored: 'older event' };
+    const change = planFromStoreEvent(ev, now());
     if (!change) return { ok: true, ignored: ev.type };
     for (const [k, v] of Object.entries(change.set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
+    if (at) q('UPDATE users SET plus_event_at = ? WHERE id = ?').run(at, user.id);
+    if (ev.id) q('INSERT INTO billing_events (id, user_id, received_at) VALUES (?, ?, ?)').run(String(ev.id), user.id, now());
     if (change.event) logEvent(user, 'nine_of_cups', change.event, { product: ev.product_id, store: ev.store ?? null, type: ev.type });
+    return { ok: true };
+  }
+
+  // The subscription moved to another account (the person signed in to the store elsewhere and restored):
+  // the plan goes with it, and the account it left has no Plus.
+  const PLAN_COLUMNS = ['plus_until', 'plus_trial', 'plus_product', 'plus_renews', 'plus_event_at'];
+  function transferPlus(ev) {
+    const from = (ev.transferred_from ?? []).map((uid) => userRow(uid)).find((u) => u?.plus_product);
+    const to = (ev.transferred_to ?? []).map((uid) => userRow(uid)).find(Boolean);
+    if (!from || !to) return { ok: true, ignored: 'unknown user' };
+    for (const k of PLAN_COLUMNS) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(from[k], to.id);
+    // plus_product stays on the old account: it did subscribe once, so it gets no trial (item 11).
+    q('UPDATE users SET plus_until = NULL, plus_trial = 0, plus_renews = 0 WHERE id = ?').run(from.id);
+    logEvent(to, 'nine_of_cups', 'plus_transferred', { from: from.id });
     return { ok: true };
   }
 
@@ -832,10 +905,11 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     }
     const product = offer ? OFFER.product : priceSet().find((p) => p.id === product_id);
     if (!product) throw new ApiError(400, 'invalid_input', 'Unknown product.', { field: 'product_id' });
-    const days = product.trial_days || { week: 7, month: 30, year: 365 }[product.period];
+    const trialDays = everSubscribed(userRow(user.id)) ? 0 : product.trial_days;
+    const days = trialDays || { week: 7, month: 30, year: 365 }[product.period];
     const ev = {
       type: 'INITIAL_PURCHASE', app_user_id: user.id, product_id: product.id,
-      period_type: product.trial_days ? 'TRIAL' : 'NORMAL', expiration_at_ms: now() + days * 86400_000,
+      period_type: trialDays ? 'TRIAL' : 'NORMAL', expiration_at_ms: now() + days * 86400_000,
     };
     const change = planFromStoreEvent(ev);
     for (const [k, v] of Object.entries(change.set)) q(`UPDATE users SET ${k} = ? WHERE id = ?`).run(v, user.id);
@@ -855,7 +929,7 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
       generations.delete(rid);
       q('DELETE FROM reading_events WHERE reading_id = ?').run(rid);
     }
-    for (const table of ['readings', 'draws', 'titles', 'user_prompts', 'devices', 'notifications', 'events']) {
+    for (const table of ['readings', 'draws', 'titles', 'user_prompts', 'devices', 'notifications', 'events', 'billing_events']) {
       q(`DELETE FROM ${table} WHERE user_id = ?`).run(user.id);
     }
     q('DELETE FROM users WHERE id = ?').run(user.id);
@@ -911,8 +985,11 @@ export function createApp({ db, claude, demo = false, now = () => Date.now(), ra
     };
   }
 
+  // On start nothing is being written yet, so every `streaming` reading was cut off by a restart.
+  for (const { id: rid } of q("SELECT id FROM readings WHERE status = 'streaming'").all()) finishWithMeanings(rid);
+
   // Shared with the notification scheduler.
-  const offerFor = (user, brand) => activeOffer(promptHistory(user, brand), now(), isPlus(user, now()));
+  const offerFor = (user, brand) => activeOffer(promptHistory(user, brand), now(), user);
 
   return {
     createUser, userByToken, zoneFor, getMe, updateMe, deleteMe, today, checkin, createDraw, pick, subscribe, getReading,

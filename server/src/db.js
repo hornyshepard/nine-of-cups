@@ -1,4 +1,9 @@
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
+
+// Login tokens are stored as a SHA-256 hash (audit 25 Nov 2026): a copy of the database
+// does not let anyone sign in. The app keeps the token itself.
+export const hashToken = (token) => createHash('sha256').update(token).digest('hex');
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
@@ -92,6 +97,12 @@ CREATE TABLE IF NOT EXISTS events (
   payload TEXT NOT NULL,
   created_at INTEGER NOT NULL
 );
+-- Store events already applied, so a repeated delivery changes nothing (audit 25 Nov 2026).
+CREATE TABLE IF NOT EXISTS billing_events (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL,
+  received_at INTEGER NOT NULL
+);
 `;
 
 // Columns added after v1. Adding them to an older file is safe to repeat.
@@ -135,6 +146,8 @@ const ADDED = [
   ['users', 'ai_declined', 'INTEGER NOT NULL DEFAULT 0'],
   // Audit of 17 Nov 2026: the time zone changes at most once a day.
   ['users', 'tz_set_at', 'INTEGER'],
+  // Audit of 25 Nov 2026: when the last store event that changed the plan was made, so an older one arriving late is ignored.
+  ['users', 'plus_event_at', 'INTEGER'],
 ];
 
 export function openDb(path = ':memory:') {
@@ -145,5 +158,8 @@ export function openDb(path = ':memory:') {
     const has = db.prepare(`PRAGMA table_info(${table})`).all().some((c) => c.name === column);
     if (!has) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
   }
+  // Tokens from before the hash are 32 characters; a hash is 64. Hash the old ones once.
+  const update = db.prepare('UPDATE users SET token = ? WHERE id = ?');
+  for (const { id, token } of db.prepare('SELECT id, token FROM users WHERE length(token) <> 64').all()) update.run(hashToken(token), id);
   return db;
 }

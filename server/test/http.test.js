@@ -32,6 +32,7 @@ test('the full flow over HTTP, with SSE', async () => {
   const u = await call('POST', '/users', { body: { name: 'Ana' } });
   assert.equal(u.status, 201);
   const { token } = u.body;
+  assert.equal((await call('PUT', '/me', { token, body: { ai_consent: true } })).status, 200); // the yes onboarding asks for
 
   assert.equal((await call('GET', '/today')).status, 401);
   assert.equal((await call('GET', '/today', { token })).body.readings_left, 1);
@@ -120,6 +121,24 @@ test('a bad URL or an unknown reading stream gets an error, and the server stays
     assert.equal((await fetch(`${at}/`)).status, 200); // still serving
   } finally {
     process.off('unhandledRejection', onRejection);
+    s.close();
+  }
+});
+
+test('behind a proxy, a made-up X-Forwarded-For does not get around the account limit (audit 25 Nov, item 7)', async () => {
+  const s = createHttpServer(createApp({ db: openDb(), claude: fakeClaude() }), { trustProxy: true, accountLimit: { perMinute: 2, perHour: 2 } });
+  await new Promise((r) => s.listen(0, r));
+  const make = (spoofed) => fetch(`http://127.0.0.1:${s.address().port}/api/users`, {
+    method: 'POST',
+    // The client wrote the first address; the proxy added the real one at the end.
+    headers: { 'x-timezone': TZ, 'x-forwarded-for': `${spoofed}, 203.0.113.7` },
+    body: '{"name":""}',
+  });
+  try {
+    assert.equal((await make('10.0.0.1')).status, 201);
+    assert.equal((await make('10.0.0.2')).status, 201);
+    assert.equal((await make('10.0.0.3')).status, 429);
+  } finally {
     s.close();
   }
 });

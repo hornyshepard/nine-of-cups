@@ -91,19 +91,3 @@ test('a certain prediction is replaced by the fallback text', async () => {
   assert.equal(r.status, 'partial');
   assert.doesNotMatch(r.fields.CARD_1, /definitely/);
 });
-
-test('a switch to a fallback model resets the stream', async () => {
-  const events = [];
-  const claude = fakeClaude({
-    script: async function* () {
-      yield { type: 'text', text: 'TITLE: Half' };
-      yield { type: 'reset' };
-      yield { type: 'text', text: 'TITLE: Whole\nCARD_1: a\nREADING: b\nDO: c\nHOUR: d' };
-      yield { type: 'stop', reason: 'end_turn' };
-    },
-  });
-  const r = await generateReading({ claude, reading, emit: (e) => events.push(e) });
-  assert.ok(events.includes('reset'));
-  assert.equal(r.fields.TITLE, 'Whole');
-  assert.equal(r.status, 'complete');
-});

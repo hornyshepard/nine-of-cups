@@ -213,7 +213,7 @@ export function fallbackFields(reading) {
   const doCard = info.find((c) => c.role === 'advice') ?? info[info.length - 1];
   const out = {
     // Never a card's shadow meaning as the headline: a neutral title instead.
-    TITLE: reading.mode === 'planner' ? `Your ${reading.period_label?.replace(/^the /, '') ?? 'time ahead'}` : reading.mode === 'question' ? 'An answer to sit with' : 'Your cards for today',
+    TITLE: reading.mode === 'planner' ? `Your ${reading.period_label?.replace(/^(the|this) /, '').replace(/^today$/, 'day') ?? 'time ahead'}` : reading.mode === 'question' ? 'An answer to sit with' : 'Your cards for today',
     READING: info.length > 1
       ? `${info.map((c) => `${c.name} brings ${c.key}`).join('; ')}. Read them as one story: where they meet is where your attention can go.`
       : `${cap(lead.meaning)}. Sit with where this shows up in your day.`,
@@ -283,7 +283,7 @@ export function fallbackFields(reading) {
     `Ignoring ${hard.key} and hoping it passes.`,
   ].join('\n');
   out.FOCUS = reading.situation;
-  out.GIST = 'Each card below shows one side of it. Read them slowly, then take one small step.';
+  out.GIST = 'Each card shows one side of it. Read them slowly, then take one small step.';
   return Object.fromEntries(s.labels.map((l) => [l, out[l]]));
 }
 
@@ -293,19 +293,21 @@ export function fallbackFields(reading) {
 // SSE events as they happen. status: complete | partial | fallback.
 // `model` picks who reads it; the result also carries the model that served it
 // and the token usage, so the cost of every reading is on record.
+// Room for the answer, by the number of cards: a 12-month planner (21 cards) gets the most (audit 25 Nov 2026).
+export const maxTokensFor = (cards) => Math.min(8000, 1500 + 400 * cards);
+
 export async function generateReading({ claude, reading, emit, model }) {
   const { labels } = spreadOf(reading);
   const fallback = fallbackFields(reading);
-  let parser = createFieldParser(labels, emit);
+  const parser = createFieldParser(labels, emit);
   let stop = null;
   let fields = {};
   let anyText = false;
   const meter = { model: model ?? null, usage: null };
 
   try {
-    for await (const ev of claude.stream({ ...buildPrompt(reading), model })) {
+    for await (const ev of claude.stream({ ...buildPrompt(reading), model, maxTokens: maxTokensFor(reading.cards.length) })) {
       if (ev.type === 'text') { anyText = true; parser.feed(ev.text); }
-      else if (ev.type === 'reset') { emit('reset', {}); parser = createFieldParser(labels, emit); }
       else if (ev.type === 'stop') { stop = ev.reason; meter.model = ev.model ?? meter.model; meter.usage = ev.usage ?? null; }
     }
     fields = parser.end();

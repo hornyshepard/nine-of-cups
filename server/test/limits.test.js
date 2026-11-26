@@ -75,7 +75,7 @@ test('everyone has a budget of 10 new readings in any 24 hours', async () => {
   const p = app.pick(user, d.draw_id, { slots: [...Array(d.spread.picks).keys()] }, { tz: TZ });
   await app.settled(p.reading_id);
   expectError(() => app.createDraw(user, { mode: 'planner', areas: ['work'], period: 'week' }, { brand, tz: TZ }), 'daily_limit', 429);
-  // Demo readings and follow-ups do not count; 24 hours later the budget is back.
+  // Demo readings do not count; 24 hours later the budget is back.
   now.days(1);
   await plan(app, user, ['love']);
 });
@@ -130,4 +130,61 @@ test('over HTTP, the kept time zone decides the day', async () => {
   } finally {
     server.close();
   }
+});
+
+// Audit of 25 Nov 2026, item 8: the cost of one free account.
+
+test('follow-ups count toward the budget of 10 Claude readings in any 24 hours', async () => {
+  const now = clock();
+  const { app, user } = setup({ now, plus: true, claude: fakeClaude({ text }) });
+  for (const a of ['love', 'work', 'money', 'self', 'home', 'friends', 'travel', 'creativity']) await plan(app, user, [a]);
+  const { picked } = await readOnce(app, user, brand);
+  // 9 readings; one follow-up makes 10.
+  const f = app.followUp(user, picked.reading_id, { question: 'And then?' }, { tz: TZ });
+  await app.settled(f.reading_id);
+  expectError(() => app.followUp(user, picked.reading_id, { question: 'And after?' }, { tz: TZ }), 'daily_limit', 429);
+  expectError(() => app.createDraw(user, { mode: 'planner', areas: ['love'], period: 'week' }, { brand, tz: TZ }), 'daily_limit', 429);
+});
+
+test('free: the two planners a day are counted across brands', async () => {
+  const { app, user } = setup({ claude: fakeClaude({ text }) });
+  await plan(app, user, ['love']);
+  await plan(app, user, ['work']);
+  expectError(() => app.createDraw(user, { mode: 'planner', areas: ['money'], period: 'today' }, { brand: 'nine_of_cups', tz: TZ }), 'daily_limit', 429);
+});
+
+test('max_tokens follows the number of cards', async () => {
+  const claude = fakeClaude({ text });
+  const { app, user } = setup({ claude });
+  await plan(app, user, ['love']);
+  const one = claude.calls[0].maxTokens;
+  assert.ok(one >= 1500 && one < 8000, `one card: ${one}`);
+});
+
+test('past the daily output budget of the whole server, readings come from the card meanings', async () => {
+  // The fake Claude reports 300 output tokens a reading.
+  const claude = fakeClaude({ text });
+  const { app, user } = setup({ claude, dailyOutputTokens: 300 });
+  await plan(app, user, ['love']);
+  assert.equal(claude.calls.length, 1);
+  const p = await plan(app, user, ['work']);
+  assert.equal(claude.calls.length, 1);
+  assert.equal(app.getReading(user, p.reading_id).status, 'fallback');
+});
+
+test('demo mode refuses to run on a deployed server (audit 25 Nov 2026, item 12)', async () => {
+  const { demoProblem } = await import('../src/server.js');
+  assert.equal(demoProblem({ DEMO: '1' }), null);
+  assert.equal(demoProblem({ TRUST_PROXY: '1', NODE_ENV: 'production' }), null);
+  assert.match(demoProblem({ DEMO: '1', TRUST_PROXY: '1' }), /DEMO=1/);
+  assert.match(demoProblem({ DEMO: '1', NODE_ENV: 'production' }), /DEMO=1/);
+});
+
+test('Home offers no reading once the day budget is used up, as the draw refuses it (audit 25 Nov 2026)', async () => {
+  const { app, user } = setup({ plus: true, claude: fakeClaude({ text }) });
+  const first = await plan(app, user, ['love']);
+  for (const a of ['work', 'money', 'self', 'home', 'friends', 'travel', 'creativity']) await plan(app, user, [a]);
+  for (const question of ['And then?', 'And after?']) await app.settled(app.followUp(user, first.reading_id, { question }, { tz: TZ }).reading_id);
+  expectError(() => app.createDraw(user, { situation: 'x' }, { brand, tz: TZ }), 'daily_limit', 429);
+  assert.equal(app.today(user, { brand, tz: TZ }).readings_left, 0);
 });

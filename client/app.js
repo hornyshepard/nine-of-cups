@@ -14,6 +14,10 @@
   // Inside the phone app (Capacitor) the server address comes from config.js.
   const NATIVE = !!window.Capacitor?.isNativePlatform?.();
   const CFG = window.NINE_CONFIG ?? {};
+  // What this build offers. The first App Store version turns both off (ios/config.release.js):
+  // it has no purchases and no push yet, so nothing in it may sell Plus or promise a reminder.
+  const SELL_PLUS = CFG.plus !== false;
+  const REMINDERS = CFG.reminders !== false;
   // On the web the page comes from the app's own server, so the API is on the same address.
   // Only a page opened from a file, or from another local dev server, looks for the server on localhost:8880.
   const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]'];
@@ -41,22 +45,39 @@
   // it is the person's only identity, and iOS can clear a web view's localStorage when space runs low.
   // A call to a plugin the app lacks never answers, so every read gives up after 2 seconds.
   const keychain = NATIVE && window.Capacitor?.nativePromise ? {
-    get: () => Promise.race([
-      window.Capacitor.nativePromise('TokenStore', 'get', { key: TOKEN_KEY }).then((r) => r?.value || null),
-      new Promise((_, reject) => setTimeout(() => reject(new Error('no TokenStore')), 2000)),
-    ]),
+    read: () => window.Capacitor.nativePromise('TokenStore', 'get', { key: TOKEN_KEY }).then((r) => r?.value || null),
     set: (value) => window.Capacitor.nativePromise('TokenStore', 'set', { key: TOKEN_KEY, value }),
     del: () => window.Capacitor.nativePromise('TokenStore', 'remove', { key: TOKEN_KEY }),
   } : null;
-  const saveToken = (value) => { token = value; store.set(TOKEN_KEY, value); keychain?.set(value).catch(() => {}); };
+  // Set while the start-up Keychain read has not answered: nothing may be written over it until it does.
+  let keychainPending = null;
+  const saveToken = (value) => {
+    token = value;
+    store.set(TOKEN_KEY, value);
+    if (!keychain) return;
+    if (keychainPending) keychainPending.then((kept) => { if (!kept) keychain.set(value).catch(() => {}); });
+    else keychain.set(value).catch(() => {});
+  };
   const dropToken = () => { token = null; store.del(TOKEN_KEY); keychain?.del().catch(() => {}); };
   // At start: the Keychain wins. A token only in localStorage (an install from before the Keychain) moves there.
+  // The read gives up waiting after 2 seconds, but keeps listening (audit 25 Nov 2026): if the Keychain answers
+  // later with a token, that account wins and the app starts again with it, and the new token is never written over it.
   async function loadToken() {
     if (!keychain) return;
+    const read = keychain.read();
+    keychainPending = read.catch(() => null);
     try {
-      const kept = await keychain.get();
+      const kept = await Promise.race([read, new Promise((_, reject) => setTimeout(() => reject(new Error('slow')), 2000))]);
+      keychainPending = null;
       if (kept) { token = kept; store.set(TOKEN_KEY, kept); } else if (token) await keychain.set(token);
-    } catch { /* an older app without the plugin: localStorage only */ }
+    } catch {
+      // Slow, or an older app without the plugin (its call never answers): localStorage for now.
+      read.then((kept) => {
+        keychainPending = null;
+        if (kept && kept !== token) { token = kept; store.set(TOKEN_KEY, kept); location.reload(); }
+        else if (!kept && token) keychain.set(token).catch(() => {});
+      }).catch(() => { keychainPending = null; });
+    }
   }
 
   /* ---------- effects (fx.js, Paper Shaders) ---------- */
@@ -251,6 +272,8 @@
     Object.entries(views).forEach(([k, v]) => v.classList.toggle('off', k !== name));
     views[name].scrollTop = 0;
     tabs.classList.toggle('off', !(name in TAB_OF));
+    // Hidden tabs must be out of reach for VoiceOver too, or onboarding can be skipped.
+    tabs.inert = !(name in TAB_OF);
     $$('button', tabs).forEach((b) => {
       if (b.dataset.tab === TAB_OF[name]) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
@@ -335,7 +358,22 @@
 
   const track = (type, payload = {}) => api('POST', '/events', { type, payload }).catch(() => {});
   const answer = (prompt, ans, extra = {}) => api('POST', `/prompts/${prompt.id}`, { answer: ans, ...extra }).catch(() => {});
-  const euro = (n) => `€${Number(n).toFixed(2)}`;
+  // Prices as the store sells them, in the person's currency and number format (audit 25 Nov 2026, item 10).
+  // `window.NineStore.prices(ids)` answers { [id]: { price, currency, intro: { price } | null } } from StoreKit.
+  // Without it (the demo server) the server's list prices show, in the server's currency.
+  let storePrices = {};
+  async function refreshPrices(ids) {
+    if (!window.NineStore?.prices) return;
+    try { storePrices = { ...storePrices, ...(await window.NineStore.prices(ids)) }; } catch { /* keep the list prices */ }
+  }
+  const money = (n, currency) => {
+    try { return new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n); } catch { return `${currency} ${Number(n).toFixed(2)}`; }
+  };
+  // One product: its price, its intro price (the one offer's first month), and the currency.
+  const priceOf = (product, currency = 'EUR') => {
+    const s = storePrices[product.id];
+    return { price: s?.price ?? product.then ?? product.price, intro: s ? s.intro?.price ?? null : product.then ? product.price : null, currency: s?.currency ?? currency };
+  };
   // Privacy, terms and contact, from config.js. A link without an address is left out.
   const legalLinks = () => [
     CFG.termsUrl && `<a href="${esc(CFG.termsUrl)}" target="_blank" rel="noopener" class="link sm">Terms</a>`,
@@ -358,8 +396,11 @@
   // The Plus sheet. ✕ is there from the start, the price and the renewal sit next
   // to the button, and the last line says the daily reading stays free.
   async function openPlus(from = 'me', after = null) {
+    if (!SELL_PLUS) return;
     let p;
     try { p = await api('GET', '/plus'); } catch (e) { toast(esc(errorCopy(e))); return; }
+    await refreshPrices([...p.products.map((o) => o.id), ...(p.offer ? [p.offer.product.id] : [])]);
+    const cur = p.currency;
     track('paywall_viewed', { from });
     if (p.plan === 'plus') {
       const when = p.trial ? `Your free trial ends on ${longDate(p.renews_at ?? p.ends_at)}.` : p.renews_at ? `Renews on ${longDate(p.renews_at)}.` : `Ends on ${longDate(p.ends_at)}. It won't renew.`;
@@ -368,23 +409,28 @@
         <button class="pill wide" data-close>Done</button>`);
       return;
     }
+    const offerPrice = p.offer && priceOf(p.offer.product, cur);
+    const fmt = (n) => money(n, offerPrice?.currency ?? priceOf(p.products[0], cur).currency);
     const options = p.offer
-      ? [{ id: p.offer.product.id, offer: true, name: 'First month', price: p.offer.product.price, period: 'month', note: `then ${euro(p.offer.product.then)} a month · until ${weekday(p.offer.ends_at)}` }]
-      : p.products.map((o) => ({
-        ...o, name: o.period === 'year' ? 'Yearly' : o.period === 'month' ? 'Monthly' : 'Weekly',
-        note: [o.trial_days ? `${o.trial_days} days free` : '', o.period === 'year' ? `${euro(o.price / 12)}/mo` : ''].filter(Boolean).join(' · '),
-      }));
+      ? [{ id: p.offer.product.id, offer: true, name: 'First month', price: offerPrice.intro ?? offerPrice.price, then: offerPrice.price, period: 'month', note: `then ${fmt(offerPrice.price)} a month · until ${weekday(p.offer.ends_at)}` }]
+      : p.products.map((o) => {
+        const { price } = priceOf(o, cur);
+        return {
+          ...o, price, name: o.period === 'year' ? 'Yearly' : o.period === 'month' ? 'Monthly' : 'Weekly',
+          note: [o.trial_days ? `${o.trial_days} days free` : '', o.period === 'year' ? `${fmt(price / 12)}/mo` : ''].filter(Boolean).join(' · '),
+        };
+      });
     let sel = options[0];
     const fine = (o) => (o.offer
-      ? `${euro(o.price)} for the first month, then ${euro(p.offer.product.then)} a month. Cancel anytime in Settings.`
+      ? `${fmt(o.price)} for the first month, then ${fmt(o.then)} a month. Cancel anytime in Settings.`
       : o.trial_days
-        ? `Then ${euro(o.price)} ${PER[o.period]}. We'll remind you 2 days before. Cancel anytime in Settings.`
-        : `${euro(o.price)} ${PER[o.period]}, renews until you cancel. Cancel anytime in Settings.`);
-    const cta = (o) => (o.offer ? `Get the first month for ${euro(o.price)}` : o.trial_days ? `Start ${o.trial_days} free days` : `Get Plus for ${euro(o.price)}`);
+        ? `Then ${fmt(o.price)} ${PER[o.period]}. We'll remind you 2 days before. Cancel anytime in Settings.`
+        : `${fmt(o.price)} ${PER[o.period]}, renews until you cancel. Cancel anytime in Settings.`);
+    const cta = (o) => (o.offer ? `Get the first month for ${fmt(o.price)}` : o.trial_days ? `Start ${o.trial_days} free days` : `Get Plus for ${fmt(o.price)}`);
     openSheet(`<button class="x" data-close aria-label="Close">✕</button>
       <h2 class="plus-h">Go deeper<br><em>with Plus</em></h2>
       <ul class="plus-list">${PLUS_GIVES.map((g) => `<li>${g}</li>`).join('')}</ul>
-      <div class="plus-opts" role="radiogroup" aria-label="Plans">${options.map((o, i) => `<button class="plus-opt" role="radio" aria-checked="${i === 0}" data-i="${i}"><span><b>${o.name}</b>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}</span><span>${euro(o.price)}</span></button>`).join('')}</div>
+      <div class="plus-opts" role="radiogroup" aria-label="Plans">${options.map((o, i) => `<button class="plus-opt" role="radio" aria-checked="${i === 0}" data-i="${i}"><span><b>${o.name}</b>${o.note ? `<span class="tag">${esc(o.note)}</span>` : ''}</span><span>${fmt(o.price)}</span></button>`).join('')}</div>
       <p class="err" id="plusErr"></p>
       <button class="pill wide" id="plusGo"></button>
       <p class="fine" id="plusFine"></p>
@@ -404,9 +450,16 @@
       $('#plusGo').disabled = true;
       try {
         await buy(sel);
-        me = await api('GET', '/me');
+        // The store's webhook can reach the server a few seconds after the purchase (audit 25 Nov 2026):
+        // say "Welcome" only once the server has Plus on, and otherwise say it is on its way.
+        let on = false;
+        for (let i = 0; i < 8 && !on; i++) {
+          if (i) await new Promise((r) => setTimeout(r, 1500));
+          on = (await api('GET', '/plus').catch(() => ({}))).plan === 'plus';
+        }
+        me = await api('GET', '/me').catch(() => me);
         closeSheet(true);
-        toast(sel.trial_days ? 'Your free week of Plus has begun' : 'Welcome to Plus');
+        toast(!on ? 'Thank you. Plus turns on in a minute or two.' : sel.trial_days ? 'Your free week of Plus has begun' : 'Welcome to Plus');
         after?.();
       } catch (e) {
         $('#plusGo').disabled = false;
@@ -446,7 +499,7 @@
   function askCard(prompt) {
     const offer = prompt.type === 'offer';
     const text = offer
-      ? `Just for you: your first month of Plus for ${euro(prompt.product.price)}. Until ${weekday(prompt.ends_at)}.`
+      ? `Just for you: your first month of Plus for ${(({ price, intro, currency }) => money(intro ?? price, currency))(priceOf(prompt.product))}. Until ${weekday(prompt.ends_at)}.`
       : 'Go deeper: five-card spreads and plans for a whole year.';
     return `<div class="glass panel askcard" id="askCard"><button class="x" id="askX" aria-label="Close">✕</button>
       <p class="label">${offer ? 'one time' : 'plus'}</p><p class="h3">${esc(text)}</p>
@@ -513,13 +566,16 @@
     } else if (s === 3) {
       onbShell(`<p class="label">your name</p>
         <h1 class="h2">What should the cards <em>call you</em>?</h1>
-        <div class="glass field" style="width:100%"><input id="obName" maxlength="40" autocomplete="given-name" placeholder="Ana" value="${esc(onb.name)}" style="text-align:center" aria-label="Your first name or nickname"></div>`, { skip: 'Skip' });
+        <div class="glass field" style="width:100%"><input id="obName" maxlength="40" autocomplete="given-name" enterkeyhint="next" placeholder="Ana" value="${esc(onb.name)}" style="text-align:center" aria-label="Your first name or nickname"></div>`, { skip: 'Skip' });
       $('#obName').focus();
     } else if (s === 4) {
       onbShell(`<p class="label">your birth date</p>
         <h1 class="h2">${onb.name ? `When were you born, <em>${esc(onb.name)}</em>?` : 'When were you <em>born</em>?'}</h1>
-        <p class="small">It gives you your own cards.</p>
-        <div class="glass field" style="width:100%"><input id="obBirth" type="date" min="1900-01-01" value="${esc(onb.birth)}" aria-label="Date of birth"></div>`, { skip: 'Skip, no personal cards' });
+        <p class="small">It gives you your own cards. Tap the box below to pick the day.</p>
+        <div class="glass field" style="width:100%"><input id="obBirth" type="date" min="1900-01-01" max="${new Date().toISOString().slice(0, 10)}" value="${esc(onb.birth)}" aria-label="Date of birth"></div>`, { skip: 'Skip, no personal cards' });
+      // An empty date input opens its picker on today, decades from most birth dates.
+      const b = $('#obBirth');
+      b.addEventListener('focus', () => { if (!b.value) b.value = `${new Date().getFullYear() - 25}-01-01`; }, { once: true });
     } else if (s === 5) {
       const p = onb.profile;
       if (!p?.zodiac) { onb.step = 4; return onbStep(); }
@@ -562,7 +618,7 @@
       const links = legalLinks();
       onbShell(`<p class="label">who reads your cards</p>
         <h1 class="h2">Your readings are written by <em>an AI</em>.</h1>
-        <p class="small">We send your question, first name, sign and cards to Claude, an AI by Anthropic. Only to write your reading, never for ads.</p>
+        <p class="small">We send your question, first name, sign, the cards of your birth date and the cards you draw to Claude, an AI by Anthropic. Only to write your reading, never for ads.</p>
         <p class="small">No: the card meanings alone. Change it in You.</p>
         ${links.length ? `<p class="small">${links.join(' · ')}</p>` : ''}`, { next: 'I agree', skip: 'No, use the card meanings' });
     }
@@ -577,7 +633,14 @@
         try {
           await ensureUser();
           onb.profile = await api('PUT', '/me', { birth_date: onb.birth });
-        } catch (e) { next.disabled = false; return err(errorCopy(e)); }
+        } catch (e) {
+          next.disabled = false;
+          if (e.code !== 'offline') return err(errorCopy(e));
+          // Offline on first launch (audit 25 Nov 2026): go on without the year card; the last step saves the date.
+          onb.profile = null;
+          onb.step = 6;
+          return onbStep();
+        }
       }
       if (s === 8) return finish(true);
       onb.step++;
@@ -588,14 +651,15 @@
       next.disabled = true;
       try {
         await ensureUser();
-        me = await api('PUT', '/me', { areas: onb.areas, tone: onb.tone, reversals: onb.reversals, onboarded: true, ai_consent: ai });
+        me = await api('PUT', '/me', { areas: onb.areas, tone: onb.tone, reversals: onb.reversals, onboarded: true, ai_consent: ai, ...(onb.birth && !onb.profile ? { birth_date: onb.birth } : {}) });
       } catch (e) { next.disabled = false; return err(errorCopy(e)); }
       return openHome();
     };
     if (s === 3) $('#onbSkip').onclick = () => { onb.name = ''; onb.step = 4; onbStep(); };
     if (s === 4) $('#onbSkip').onclick = async () => {
       onb.birth = '';
-      try { await ensureUser(); if (onb.profile) await api('PUT', '/me', { birth_date: null }); } catch (e) { return err(errorCopy(e)); }
+      // Nothing to save when there is no date yet, so Skip works offline (audit 25 Nov 2026).
+      if (onb.profile) { try { await api('PUT', '/me', { birth_date: null }); } catch (e) { return err(errorCopy(e)); } }
       onb.profile = null;
       onb.step = 6;
       onbStep();
@@ -666,8 +730,8 @@
         <div class="modes" role="group" aria-label="How to read">${modes.map(([k, ic, short]) => `<button class="mode" data-m="${k}" aria-pressed="${k === pick}"><span class="ic">${ic}</span><span>${short}</span></button>`).join('')}</div>
         <div class="modedetail" id="mDetail"></div>
         <button class="pill wide" id="mGo"></button>
-        ${t.prompt && ['plus_card', 'offer'].includes(t.prompt.type) ? askCard(t.prompt) : ''}
-        ${t.notifications_paused && !pausedNoted ? '<p class="small center">We paused your reminders since you haven\'t opened them. Turn them back on in You.</p>' : ''}
+        ${SELL_PLUS && t.prompt && ['plus_card', 'offer'].includes(t.prompt.type) ? askCard(t.prompt) : ''}
+        ${REMINDERS && t.notifications_paused && !pausedNoted ? '<p class="small center">We paused your reminders since you haven\'t opened them. Turn them back on in You.</p>' : ''}
         ${t.plans.length ? `<p class="label sec-title">your plans</p><div class="plans">${t.plans.map((p) => `<button class="glass plan" data-r="${esc(p.reading_id)}"><span><span class="h3" style="font-size:19px">${esc(p.title || PERIOD_NAME[p.period])}</span><br><span class="small">${esc(p.areas.map((a) => AREA_NAME[a]).join(', '))} · ${esc(PERIOD_NAME[p.period].toLowerCase())}</span></span><span class="small">until ${esc(shortDate(p.until))}</span></button>`).join('')}</div>` : ''}
       </div>`;
     const detail = (animate) => {
@@ -691,9 +755,9 @@
     if (t.notifications_paused) pausedNoted = true;
     const p = t.prompt;
     if (!p) return;
-    if (p.type === 'notifications') setTimeout(() => askNotifications(p), 600);
+    if (p.type === 'notifications') { if (REMINDERS) setTimeout(() => askNotifications(p), 600); }
     else if (p.type === 'review') askReview(p);
-    else {
+    else if (SELL_PLUS) {
       $('#askX').onclick = () => { answer(p, 'dismissed'); $('#askCard').remove(); };
       $('#askGo').onclick = () => { answer(p, 'yes'); track('plus_card_tapped', { type: p.type }); openPlus(p.type, openHome); };
     }
@@ -705,14 +769,19 @@
   const FREE_SIZES = [1, 3];
   const FREE_PERIODS = ['today', 'week'];
   const plusTag = '<span class="plustag">Plus</span>';
+  // Without Plus on sale, its parts are left out rather than shown locked.
+  const offered = (free) => (k) => SELL_PLUS || isPlus() || free.includes(k);
 
   function sizeSeg(sizes, current, names) {
+    sizes = sizes.filter(offered(FREE_SIZES));
     return `<p class="label" style="margin-top:14px">how many cards</p><div class="glass seg" role="group" aria-label="How many cards">${sizes.map((n) => `<button data-size="${n}" aria-pressed="${n === current}">${n} card${n > 1 ? 's' : ''}${!FREE_SIZES.includes(n) && !isPlus() ? plusTag : ''}</button>`).join('')}</div>
       <p class="hint" id="sizeHint">${esc(names[current])}</p>`;
   }
 
   function openCompose(mode) {
     const backLink = '<button class="link" id="cBack">Back</button>';
+    if (!offered(FREE_SIZES)(draft.qsize)) draft.qsize = 3;
+    if (!offered(FREE_PERIODS)(draft.period)) draft.period = 'week';
     let body;
     if (mode === 'question') {
       const names = { 1: 'One card: the answer to sit with.', 3: 'The heart of it, what is in the way, what helps.', 5: 'Also what led here, and where it goes if nothing changes.' };
@@ -733,7 +802,7 @@
         <p class="label" style="margin-top:6px">up to 4 parts</p>
         <div class="chips small-chips" id="cAreas">${AREAS.map(([k, l]) => `<button class="chip" data-a="${k}" aria-pressed="${draft.areas.includes(k)}">${l}</button>`).join('')}</div>
         <p class="label" style="margin-top:14px">for how long</p>
-        <div class="dial" role="group" aria-label="Period"><div class="track" id="cDial">${PERIODS.map(([k]) => `<button class="item" data-p="${k}" aria-pressed="${draft.period === k}"><b>${DIAL[k][0]}</b><span>${DIAL[k][1]}</span>${!FREE_PERIODS.includes(k) && !isPlus() ? plusTag : ''}</button>`).join('')}</div><div class="ticks"></div></div>
+        <div class="dial" role="group" aria-label="Period"><div class="track" id="cDial">${PERIODS.filter(([k]) => offered(FREE_PERIODS)(k)).map(([k]) => `<button class="item" data-p="${k}" aria-pressed="${draft.period === k}"><b>${DIAL[k][0]}</b><span>${DIAL[k][1]}</span>${!FREE_PERIODS.includes(k) && !isPlus() ? plusTag : ''}</button>`).join('')}</div><div class="ticks"></div></div>
         <p class="hint" id="cSum"></p>
         <div class="glass field" style="margin-top:10px"><textarea id="cNote" aria-label="Anything to focus on (optional)" maxlength="400" style="height:56px" placeholder="Anything to focus on? (optional)">${esc(draft.note)}</textarea></div>`;
     }
@@ -1160,7 +1229,9 @@
         fxEnd(true);
         if (ctl.signal.aborted) return;
         if (e.code === 'not_found') { toast('That reading is gone.'); openHome(); return; }
-        $('#status').textContent = errorCopy(e);
+        // The server keeps writing the reading while the phone is away; opening it again picks up the rest.
+        $('#status').innerHTML = `${esc(errorCopy(e))} <button class="link" id="statusRetry">Try again</button>`;
+        $('#statusRetry').onclick = () => openReading(r.id);
       });
       if (r.mode !== 'followup') wireFollowups(r, ctl);
       if (shown) { show('read'); onShown(); }
@@ -1237,14 +1308,19 @@
       else if (event === 'reset') { fields = {}; $$('[data-f]', el).forEach((x) => { x.textContent = ''; }); }
       else if (event === 'done') { fill(el, data.reading.fields, null); return; }
       fill(el, fields, live);
-    }, ctl.signal).catch(() => {});
+    }, ctl.signal).catch((e) => {
+      // Said, not hidden: an empty block looked like a reading that never came (audit 25 Nov 2026).
+      if (ctl.signal.aborted) return;
+      const txt = $('[data-f="READING"]', el);
+      if (!txt.textContent) txt.textContent = e?.code === 'offline' ? errorCopy(e) : 'This follow-up could not be loaded. Open the reading again to see it.';
+    });
   }
 
   function wireFollowups(r, ctl) {
     const list = $('#fuList');
     // Free: one follow-up. When it is used, the button opens Plus instead.
     const left = (n, limit = r.followups_limit ?? 3) => {
-      const locked = !n && limit < 3;
+      const locked = SELL_PLUS && !n && limit < 3;
       $('#fuLeft').textContent = locked ? 'Your free follow-up is used. Plus gives you three on every reading.'
         : n ? `${n} of ${limit} follow-up${limit > 1 ? 's' : ''} left for this reading.` : 'No follow-ups left. Start a new reading for more.';
       $('#fuGo').disabled = !n && !locked;
@@ -1326,17 +1402,17 @@
     try { [h, m] = await Promise.all([api('GET', '/history'), api('GET', '/recap')]); } catch { $('#hist').innerHTML = '<p class="small">Your readings could not load.</p>'; return; }
     const MODE = { question: 'question', open: 'just drawn', planner: 'plan', null: 'reading' };
     $('#hist').innerHTML = (h.readings.length ? h.readings.slice(0, 30).map((r) => `<button class="glass plan" data-r="${esc(r.id)}"><span><span class="h3" style="font-size:19px">${esc(r.title || 'Your reading')}</span><br><span class="small">${esc(MODE[r.mode] ?? 'reading')} · ${r.cards.length} card${r.cards.length > 1 ? 's' : ''}</span></span><span class="small">${esc(shortDate(r.date))}</span></button>`).join('') : '<p class="small">Your readings will gather here.</p>')
-      + (h.hidden ? `<button class="link" id="histMore">${h.hidden} older reading${h.hidden > 1 ? 's' : ''} with Plus</button>` : '');
+      + (h.hidden && SELL_PLUS ? `<button class="link" id="histMore">${h.hidden} older reading${h.hidden > 1 ? 's' : ''} with Plus</button>` : '');
     $$('#hist .plan').forEach((b) => b.addEventListener('click', () => openReading(b.dataset.r)));
-    if (h.hidden) $('#histMore').onclick = () => openPlus('history_full', openDeck);
+    if (h.hidden && SELL_PLUS) $('#histMore').onclick = () => openPlus('history_full', openDeck);
     if (!m.readings) return;
     const name = new Date(`${m.month}-15T12:00:00`).toLocaleDateString('en-GB', { month: 'long' });
     $('#month').innerHTML = `<section class="glass panel stack"><p class="label">${esc(name)} in cards</p>
       <p class="h3">${m.readings} reading${m.readings > 1 ? 's' : ''} on ${m.days} day${m.days > 1 ? 's' : ''}.</p>
-      ${m.locked ? '<button class="link" id="monthMore">See the whole month with Plus</button>'
+      ${m.locked ? (SELL_PLUS ? '<button class="link" id="monthMore">See the whole month with Plus</button>' : '')
         : `${m.returning.length ? `<p class="small">Came back to you: ${m.returning.slice(0, 3).map((c) => `${esc(c.name)} (${c.times}×)`).join(', ')}.</p>` : ''}
            <p class="small">${m.new_cards} new card${m.new_cards === 1 ? '' : 's'} · ${m.wishes_done} wish${m.wishes_done === 1 ? '' : 'es'} done</p>`}</section>`;
-    if (m.locked) $('#monthMore').onclick = () => openPlus('month_recap', openDeck);
+    if (m.locked && SELL_PLUS) $('#monthMore').onclick = () => openPlus('month_recap', openDeck);
   }
 
   /* ---------- you ---------- */
@@ -1345,7 +1421,8 @@
     show('me');
     try { me = await api('GET', '/me'); } catch (e) {
       if (e.code === 'unauthorized') return openOnboarding();
-      views.me.insertAdjacentHTML('beforeend', `<div class="glass panel" style="margin-top:20px">${esc(errorCopy(e))}</div>`);
+      views.me.insertAdjacentHTML('beforeend', `<div class="glass panel" style="margin-top:20px">${esc(errorCopy(e))} <button class="link" id="retryMe">Try again</button></div>`);
+      $('#retryMe').onclick = openMe;
       return;
     }
     const fig = (id, cap) => `<figure>${face(id)}<figcaption><b>${esc(nameOf(id))}</b>${cap}</figcaption></figure>`;
@@ -1358,22 +1435,22 @@
         <h1 class="h1"><em>${esc(me.name || 'You')}</em></h1>
         <section class="glass panel stack">${cards}</section>
         <p class="label sec-title">date of birth</p>
-        <div class="glass field"><input id="mBirth" type="date" min="1900-01-01" aria-label="Date of birth" value="${esc(me.birth_date ?? '')}"></div>
+        <div class="glass field"><input id="mBirth" type="date" min="1900-01-01" max="${new Date().toISOString().slice(0, 10)}" aria-label="Date of birth" value="${esc(me.birth_date ?? '')}"></div>
         <p class="label sec-title">parts of life</p>
         <div class="chips small-chips" id="mAreas">${AREAS.map(([k, l]) => `<button class="chip" data-a="${k}" aria-pressed="${me.areas.includes(k)}">${l}</button>`).join('')}</div>
         <p class="label sec-title">how the cards speak</p>
         <div class="glass seg" role="group" aria-label="Tone"><button data-tone="gentle" aria-pressed="${me.tone === 'gentle'}">Gently</button><button data-tone="direct" aria-pressed="${me.tone === 'direct'}">Plainly</button></div>
         <div class="switch" style="padding:10px 2px"><div><p class="h3">Reversed cards</p><p class="small">A blocked or inner side.</p></div><button class="toggle" role="switch" id="mRev" aria-checked="${me.reversals}" aria-label="Reversed cards"></button></div>
-        <div class="switch" style="padding:10px 2px"><div><p class="h3">Readings by AI</p><p class="small">Claude, an AI by Anthropic, writes your readings from your question, first name, sign and cards. Off: the card meanings alone.</p></div><button class="toggle" role="switch" id="mAi" aria-checked="${me.ai_consent !== false}" aria-label="Readings by AI"></button></div>
-        <p class="label sec-title">plus</p>
+        <div class="switch" style="padding:10px 2px"><div><p class="h3">Readings by AI</p><p class="small">Claude, an AI by Anthropic, writes your readings from your question, first name, sign, the cards of your birth date and the cards you draw. Off: the card meanings alone.</p></div><button class="toggle" role="switch" id="mAi" aria-checked="${me.ai_consent !== false}" aria-label="Readings by AI"></button></div>
+        ${SELL_PLUS || isPlus() ? `<p class="label sec-title">plus</p>
         <section class="glass panel stack"><p class="h3">${isPlus() ? (me.trial ? 'Plus, free trial' : 'Plus') : 'Free'}</p>
           <p class="small">${isPlus() ? (me.trial ? `Your free trial ends on ${esc(longDate(me.renews_at ?? me.ends_at))}.` : me.renews_at ? `Renews on ${esc(longDate(me.renews_at))}.` : `Ends on ${esc(longDate(me.ends_at))}.`) : 'Your daily reading is free, always. Plus adds five-card spreads, longer plans and your whole history.'}</p>
-          <button class="link" id="mPlus">${isPlus() ? 'Manage subscription' : 'See Plus'}</button></section>
-        <p class="label sec-title">reminders</p>
+          <button class="link" id="mPlus">${isPlus() ? 'Manage subscription' : 'See Plus'}</button></section>` : ''}
+        ${REMINDERS ? `<p class="label sec-title">reminders</p>
         ${me.notifications.paused ? '<p class="small">We paused your reminders since you haven\'t opened them. Pick a time to turn them back on.</p>' : ''}
         <div class="glass seg" role="group" aria-label="Daily reminder">${[[null, 'Off'], ['08:00', 'Morning'], ['20:00', 'Evening']].map(([v, l]) => `<button data-daily="${v ?? ''}" aria-pressed="${(me.notifications.daily ?? null) === v && !(v && me.notifications.paused)}">${l}</button>`).join('')}</div>
         <p class="hint">One a day at most, never between ${esc(me.notifications.quiet[0])} and ${esc(me.notifications.quiet[1])}. Not sent once you've read.</p>
-        ${[['deep', 'Go deeper', 'Once a week, after you read: an invitation to go deeper.'], ['planner', 'Planner endings', 'When a week plan ends.'], ['monthly', 'Your month in cards', 'On the 1st of each month.'], ['offers', 'Offers', 'Now and then, a lower price for Plus.']].map(([k, h, d]) => `<div class="switch" style="padding:10px 2px"><div><p class="h3">${h}</p><p class="small">${d}</p></div><button class="toggle" role="switch" data-n="${k}" aria-checked="${me.notifications[k]}" aria-label="${h}"></button></div>`).join('')}
+        ${[['deep', 'Go deeper', 'Once a week, after you read: an invitation to go deeper.'], ['planner', 'Planner endings', 'When a week plan ends.'], ['monthly', 'Your month in cards', 'On the 1st of each month.'], ['offers', 'Offers', 'Now and then, a lower price for Plus.']].map(([k, h, d]) => `<div class="switch" style="padding:10px 2px"><div><p class="h3">${h}</p><p class="small">${d}</p></div><button class="toggle" role="switch" data-n="${k}" aria-checked="${me.notifications[k]}" aria-label="${h}"></button></div>`).join('')}` : ''}
         <button class="link" id="mIntro" style="justify-self:center">See the introduction again</button>
         <p class="label sec-title">account</p>
         ${(() => {
@@ -1408,7 +1485,7 @@
       e.currentTarget.setAttribute('aria-checked', String(on));
       save({ ai_consent: on });
     });
-    $('#mPlus').onclick = () => openPlus('me', openMe);
+    if ($('#mPlus')) $('#mPlus').onclick = () => openPlus('me', openMe);
     const saveNotif = async (patch) => {
       try { me.notifications = await api('PUT', '/me/notifications', patch); toast('Saved'); } catch (e) { toast(esc(errorCopy(e))); }
     };

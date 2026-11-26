@@ -97,8 +97,9 @@ export function dueNotification({ user, brand, nowMs, tz, readings, sent, offer 
     }
   }
 
-  // A week planner that ends today, on Sunday at 18:00.
-  if (user.notif_planner && clock.weekday === 0 && inWindow(clock.time, '18:00')
+  // A week planner that ends today, at 18:00 on its last day, whatever day it started on
+  // (audit 25 Nov 2026: it was Sunday only, so only plans started on a Monday got it).
+  if (user.notif_planner && inWindow(clock.time, '18:00')
     && readings.some((r) => r.mode === 'planner' && r.period === 'week' && addDays(r.day, 6) === day)) {
     return { kind: 'planner_end', body: copyFor(brand, 'planner_end', user.tone) };
   }

@@ -14,7 +14,7 @@ export function fakeClaude({ text = '', stop = 'end_turn', chunk = 7, throwAt = 
       const written = user.split('\n\n').slice(1).join('\n\n');
       neutralCalls.push(written);
       if (!neutral) throw new Error('down');
-      return { question: neutral(written), area: 'other', charge: 'negative' };
+      return { data: { question: neutral(written), area: 'other', charge: 'negative' }, usage: { input_tokens: 400, output_tokens: 100, cache_read_tokens: 0, cache_write_tokens: 0 } };
     },
     async *stream(prompt) {
       calls.push(prompt);
@@ -48,12 +48,15 @@ export function seq(values) {
 export const TZ = 'Europe/Bucharest';
 
 // `plus: true` gives the user a year of Plus, as the store would.
-export function setup({ claude = fakeClaude(), now = clock(), random = Math.random, demo = false, plus = false } = {}) {
+// `ai: false` leaves the AI question unanswered; by default the user has said yes, as onboarding asks.
+export function setup({ claude = fakeClaude(), now = clock(), random = Math.random, demo = false, plus = false, ai = true, dailyOutputTokens } = {}) {
   const db = openDb();
-  const app = createApp({ db, claude, now, random, demo });
+  const app = createApp({ db, claude, now, random, demo, dailyOutputTokens });
   const { token } = app.createUser({ name: 'Ana' }, { tz: TZ });
   if (plus) givePlus(db, app.userByToken(token).id, now);
-  const user = app.userByToken(token);
+  if (ai) app.updateMe(app.userByToken(token), { ai_consent: true }, { tz: TZ });
+  // The database keeps only a hash of the token; tests keep the token itself, as the app does.
+  const user = { ...app.userByToken(token), token };
   return { app, user, now, claude, db };
 }
 

@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError } from '../src/app.js';
 import { birthCards, yearCard, zodiacOf, decanCard, parseBirthDate } from '../src/astro.js';
-import { buildSpread } from '../src/spreads.js';
+import { buildSpread, PERIODS } from '../src/spreads.js';
 import { buildPrompt, fallbackFields } from '../src/reading.js';
 import { fakeClaude, setup, seq, TZ } from './helpers.js';
 
@@ -49,6 +49,9 @@ test('profile: onboarding saves the answers and computes the cards', () => {
   assert.equal(me.onboarded, true);
   assert.equal(app.today(app.userByToken(user.token), ctx).onboarded, true);
   expectError(() => app.updateMe(user, { birth_date: '2099-01-01' }, ctx), 'invalid_input');
+  // The app shows this message as it is: no field names from the API (audit 25 Nov 2026).
+  assert.throws(() => app.updateMe(user, { birth_date: '2099-01-01' }, ctx), (e) => !/_/.test(e.message));
+  assert.throws(() => app.updateMe(user, { birth_date: '1990-02-31' }, ctx), (e) => e.code === 'invalid_input' && !/_|YYYY/.test(e.message));
   expectError(() => app.updateMe(user, { areas: ['luck'] }, ctx), 'invalid_input');
   expectError(() => app.updateMe(user, { tone: 'mean' }, ctx), 'invalid_input');
 });
@@ -155,6 +158,16 @@ test('the planner prompt names the period, the areas and the positions', () => {
   const f = fallbackFields(reading);
   assert.deepEqual(Object.keys(f), spread.labels);
   assert.ok(Object.values(f).every((v) => typeof v === 'string' && v.length));
+});
+
+test('the card-meaning plan has a title that reads as English ("Your week", not "Your this week")', () => {
+  const titles = Object.entries(PERIODS).map(([period, { label }]) => {
+    const spread = buildSpread({ mode: 'planner', areas: ['love'], period, day: '2026-11-25' });
+    const reading = { id: `r_${period}`, brand: 'nine_of_cups', mode: 'planner', situation: '', areas: ['love'], period, period_label: label, spread, profile: null,
+      cards: spread.positions.map((_, i) => ({ id: `major_${String(i % 22).padStart(2, '0')}`, reversed: false })) };
+    return fallbackFields(reading).TITLE;
+  });
+  assert.deepEqual(titles, ['Your day', 'Your week', 'Your month', 'Your next 3 months', 'Your next 6 months', 'Your next 12 months']);
 });
 
 test('follow-ups: a clarifier card read against the first reading, up to 3', async () => {

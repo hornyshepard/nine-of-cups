@@ -1,5 +1,5 @@
 import { daysBetween } from './days.js';
-import { OFFER } from './plus.js';
+import { OFFER, isPlus, everSubscribed } from './plus.js';
 
 // The one arbiter for in-app asks (plan of 16 Nov 2026, "Pop-up-uri"): the
 // server picks at most one ask a day and the screens never decide on their own.
@@ -51,17 +51,17 @@ export function choosePrompt({ user, day, readings, history, plus, nowMs, seenCa
   if (!cards.length && dayNumber >= PLUS_CARD_DAYS[0] && dayNumber <= PLUS_CARD_DAYS[1]) return { type: 'plus_card', data: {} };
   if (cards.length === 1 && daysBetween(cards[0].shown_day, day) >= PLUS_CARD_AGAIN_AFTER) return { type: 'plus_card', data: {} };
 
-  // 3b. The one personal offer: after 7 active days without Plus, once per person.
+  // 3b. The one personal offer: after 7 active days without Plus, once per person, never to a former subscriber.
   const activeDays = new Set(readings.map((r) => r.day)).size;
-  if (activeDays >= OFFER.after_active_days && !ofType(history, 'offer').length) {
+  if (!everSubscribed(user) && activeDays >= OFFER.after_active_days && !ofType(history, 'offer').length) {
     return { type: 'offer', data: { product: OFFER.product, ends_at: new Date(nowMs + OFFER.lasts_days * 86400_000).toISOString() } };
   }
   return null;
 }
 
-// The offer still running, if any: shown, not expired, and the person has no Plus.
-export function activeOffer(history, nowMs, plus) {
-  if (plus) return null;
+// The offer still running, if any: shown, not expired, and the person has never had Plus.
+export function activeOffer(history, nowMs, user) {
+  if (isPlus(user, nowMs) || everSubscribed(user)) return null;
   const o = ofType(history, 'offer')[0];
   if (!o || Date.parse(o.data.ends_at) <= nowMs) return null;
   return o.data;

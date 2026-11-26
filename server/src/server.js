@@ -25,9 +25,22 @@ export function rateLimiter({ perMinute = 5, perHour = 30, now = Date.now } = {}
   };
 }
 
-// Behind a proxy (TRUST_PROXY=1) the address is the first one in X-Forwarded-For.
+// Demo mode lets any client skip every limit (X-Demo: 1) and take free Plus (/api/plus/dev),
+// so it may run only on a machine of the team, never on a deployed server (audit 25 Nov 2026).
+// Deployed means behind a proxy (TRUST_PROXY=1) or NODE_ENV=production. Returns the problem, or null.
+export function demoProblem(env) {
+  if (env.DEMO !== '1') return null;
+  if (env.TRUST_PROXY === '1' || env.NODE_ENV === 'production') {
+    return 'DEMO=1 is for local testing only, and this looks like a deployed server (TRUST_PROXY=1 or NODE_ENV=production). Remove DEMO=1.';
+  }
+  return null;
+}
+
+// Behind a proxy (TRUST_PROXY=1) the address is the last one in X-Forwarded-For: the one our proxy added.
+// The entries before it come from the client, which can write anything there (audit 25 Nov 2026).
+// This assumes exactly one proxy in front of the server.
 function clientAddress(req, trustProxy) {
-  const forwarded = trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+  const forwarded = trustProxy && String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim();
   return forwarded || req.socket.remoteAddress || 'unknown';
 }
 
@@ -91,10 +104,26 @@ function context(req) {
   return { brand, tz, demo: req.headers['x-demo'] === '1' };
 }
 
+// Open streams per person (audit 25 Nov 2026: there was no limit). The app opens one at a time;
+// a few more cover a reconnect before the old connection is noticed as closed.
+export const MAX_STREAMS_PER_USER = 4;
+const openStreams = new Map();
+
 // SSE: replays from Last-Event-ID, then follows live events until `done`.
 function stream(app, user, readingId, req, res) {
   // Check the reading before the 200 goes out: after the headers, a 404 can no longer be sent.
   app.getReading(user, readingId);
+  const open = openStreams.get(user.id) ?? 0;
+  if (open >= MAX_STREAMS_PER_USER) throw new ApiError(429, 'rate_limited', 'Too many open streams.');
+  openStreams.set(user.id, open + 1);
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    const n = (openStreams.get(user.id) ?? 1) - 1;
+    if (n > 0) openStreams.set(user.id, n); else openStreams.delete(user.id);
+  };
+  res.on('close', release);
   const after = Number(req.headers['last-event-id']) || 0;
   let sub;
   const write = ({ seq, event, data }) => {
@@ -132,7 +161,11 @@ async function serveStatic(root, path, res) {
   if (!file.startsWith(root + sep)) return send(res, 404, { error: { code: 'not_found', message: 'Not found.' } });
   try {
     const body = await readFile(file);
-    res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.writeHead(200, {
+      'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store',
+      // The app's own files only (audit 25 Nov 2026). Inline styles stay allowed: the client sets style="" in its templates.
+      'content-security-policy': "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+    });
     res.end(body);
   } catch {
     send(res, 404, { error: { code: 'not_found', message: 'Not found.' } });
@@ -151,6 +184,7 @@ export function createHttpServer(app, { corsOrigin = '*', staticRoot = null, tru
 }
 
 async function handle(app, req, res, { corsOrigin, staticRoot, trustProxy, allowAccount }) {
+  res.setHeader('x-content-type-options', 'nosniff');
   const reqPath = new URL(req.url, 'http://x').pathname;
   if (staticRoot && req.method === 'GET' && !reqPath.startsWith('/api/')) return serveStatic(staticRoot, reqPath, res);
 

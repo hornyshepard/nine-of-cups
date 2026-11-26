@@ -61,6 +61,7 @@ test('the name is optional, and an empty name stays out of the prompt', async ()
   const claude = fakeClaude({ text: NOC });
   const { app } = setup({ claude });
   const { token } = app.createUser({}, { tz: TZ });
+  app.updateMe(app.userByToken(token), { ai_consent: true }, ctx);
   const nameless = app.userByToken(token);
   assert.equal(app.getMe(nameless, ctx).name, '');
   assert.equal(app.updateMe(nameless, { name: '' }, ctx).name, '');
@@ -77,8 +78,19 @@ test('no to AI readings: Claude is never called, the reading comes from the card
   assert.equal(claude.calls.length, 0);
   assert.equal(claude.neutralCalls.length, 0);
   assert.equal(reading.status, 'fallback');
-  assert.equal(app.updateMe(user, { ai_consent: true }, ctx).ai_consent, true);
+  // A fresh lookup, as each HTTP request does: `user` still holds the yes given in setup.
+  assert.equal(app.updateMe(app.userByToken(user.token), { ai_consent: true }, ctx).ai_consent, true);
   assert.throws(() => app.updateMe(user, { ai_consent: 'yes' }, ctx), { code: 'invalid_input' });
+});
+
+test('no answer yet is not a yes: Claude is not called until the person agrees (audit 25 Nov, item 6)', async () => {
+  const claude = fakeClaude({ text: NOC });
+  const { app, user } = setup({ claude, ai: false });
+  assert.equal(app.getMe(user, ctx).ai_consent, false);
+  const { reading } = await readOnce(app, user, 'nine_of_cups');
+  assert.equal(claude.calls.length, 0);
+  assert.equal(claude.neutralCalls.length, 0);
+  assert.equal(reading.status, 'fallback');
 });
 
 test('the yes to AI readings is recorded once', () => {
