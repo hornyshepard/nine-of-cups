@@ -1,0 +1,616 @@
+<title>Nine of Cups</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="description" content="A daily tarot app for iPhone. One card, read for your life as it is, and one small thing to do today.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,500;1,300;1,400&family=Hanken+Grotesk:wght@300;400;500&display=swap">
+<style>
+/* Layout: the page is a reading. An inset velvet frame where you pick one of nine face-down cards and get a real
+   reading, then the three spread positions as chapters (the heart of it, what is in the way, what helps), the 78
+   paintings moved by scroll, the privacy sentence, and the wordmark cut by the bottom edge.
+   One dark look on purpose (the app's own velvet plum), one pink, Cormorant for display, Hanken 300 for text. */
+:root {
+  --ground: #0C0610;      /* velvet plum, the app's ground */
+  --ground-2: #150A1A;    /* one step up, behind panels */
+  --pearl: #F7F1F5;       /* facts */
+  --dim: rgba(247, 241, 245, .56);   /* glue words, labels */
+  --faint: rgba(247, 241, 245, .32);
+  --hair: rgba(255, 255, 255, .13);
+  --hair-strong: rgba(255, 255, 255, .26);
+  --glass: rgba(255, 255, 255, .065);
+  --glass-2: rgba(255, 255, 255, .11);
+  --pink: #E0559A;        /* the one light: 224, 90, 155 */
+  --pink-rgb: 224, 90, 155;
+  --ink: #1B0D20;         /* text on the white pill */
+  --display: "Cormorant Garamond", "Cormorant", Georgia, "Times New Roman", serif;
+  --text: "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif;
+  --ease: cubic-bezier(.23, 1, .32, 1);
+  --sheet: cubic-bezier(.32, .72, 0, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box }
+html { background: var(--ground); scroll-behavior: smooth }
+body { background: var(--ground); color: var(--pearl); font: 300 17px/1.6 var(--text); letter-spacing: .005em; -webkit-font-smoothing: antialiased; overflow-x: clip }
+img { max-width: 100%; display: block }
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; -webkit-tap-highlight-color: transparent }
+a { color: inherit }
+p { margin: 0 }
+:focus-visible { outline: 1px solid var(--pearl); outline-offset: 4px; border-radius: 14px }
+.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)) }
+.wrap { max-width: 1240px; margin: 0 auto }
+.label { font: 400 12px/16px var(--text); letter-spacing: .16em; text-transform: uppercase; color: var(--dim) }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap }
+
+/* the white pill: one per screen */
+.pill { display: inline-flex; align-items: center; gap: 12px; height: 48px; padding: 0 8px 0 22px; border-radius: 999px; background: var(--pearl); color: var(--ink);
+  font: 500 15px/1 var(--text); text-decoration: none; white-space: nowrap; transition: transform .5s var(--ease) }
+.pill i { width: 34px; height: 34px; border-radius: 50%; background: var(--ink); display: grid; place-items: center; transition: transform .5s var(--ease) }
+.pill i::before { content: ""; width: 7px; height: 7px; border-right: 1.5px solid var(--pearl); border-bottom: 1.5px solid var(--pearl); transform: rotate(45deg) translate(-1px, -1px) }
+.pill:hover i { transform: translateY(2px) }
+.pill.small { height: 40px; padding: 0 6px 0 18px; font-size: 14px } .pill.small i { width: 28px; height: 28px }
+.quiet { color: var(--dim); text-decoration: underline; text-decoration-color: var(--faint); text-underline-offset: 4px; font-size: 14px }
+.quiet:hover { color: var(--pearl) }
+
+/* ---------- the frame: velvet with one slow light ---------- */
+.frame-wrap { padding-block: 10px 0 }
+.frame { position: relative; border-radius: 28px; overflow: hidden; isolation: isolate; background: var(--ground-2); box-shadow: inset 0 0 0 1px var(--hair) }
+.frame canvas.sky { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -2 }
+.grain { position: absolute; inset: 0; z-index: -1; pointer-events: none; opacity: .28; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.2 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E") }
+
+.nav { position: relative; z-index: 5; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 18px 18px 0 26px }
+.wm { font: italic 400 26px/1 var(--display); letter-spacing: -.01em; text-decoration: none; display: inline-flex; align-items: baseline; gap: 10px }
+.wm small { font: 400 11px/1 var(--text); letter-spacing: .16em; color: var(--dim); font-style: normal }
+.tab { position: absolute; top: 0; left: 50%; transform: translateX(-50%); display: flex; gap: 28px; padding: 12px 26px 13px; border-radius: 0 0 18px 18px;
+  background: var(--ground); box-shadow: inset 0 -1px 0 var(--hair); font-size: 13px }
+.tab a { text-decoration: none; color: var(--dim); transition: color .3s } .tab a:hover { color: var(--pearl) }
+@media (max-width: 860px) { .tab { display: none } }
+
+.hero { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); gap: 24px; align-items: center; padding: 48px 26px 40px 40px; min-height: 640px }
+@media (max-width: 900px) { .hero { grid-template-columns: 1fr; padding: 36px 20px 28px; gap: 8px; min-height: 0 } .hero.done .left { order: 2 } }
+.left { position: relative; display: grid; min-width: 0 }
+.left > * { grid-area: 1 / 1 }
+.intro, .reading { display: grid; gap: 22px; align-content: center }
+h1 { font: 300 clamp(48px, 6.6vw, 96px)/.92 var(--display); letter-spacing: -.035em; margin: 0; text-wrap: balance }
+h1 em { font-style: italic; font-weight: 300 }
+.lede { color: var(--dim); max-width: 34ch; font-size: 18px }
+.lede b { color: var(--pearl); font-weight: 400 }
+.ask { position: relative; max-width: 440px; border-radius: 999px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255,255,255,.08);
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px); display: flex; align-items: center; padding: 6px 6px 6px 22px; gap: 8px }
+.ask input { flex: 1; min-width: 0; background: none; border: 0; outline: 0; font: 300 16px/1 var(--text); color: var(--pearl); height: 40px }
+.ask input::placeholder { color: var(--faint) }
+.ask:focus-within { box-shadow: inset 0 0 0 1px var(--hair-strong), 0 0 0 4px rgba(var(--pink-rgb), .12) }
+.ask span { font-size: 12px; color: var(--faint); padding-right: 14px; white-space: nowrap }
+.hint { font-size: 14px; color: var(--dim); display: flex; gap: 10px; align-items: center }
+.hint::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--pink); box-shadow: 0 0 12px rgba(var(--pink-rgb), .9) }
+
+/* the reading that replaces the intro */
+.reading .asked { font: italic 300 22px/1.3 var(--display); color: var(--dim); max-width: 30ch }
+.reading .asked::before { content: "You asked "; font: 400 11px/1 var(--text); letter-spacing: .16em; text-transform: uppercase; color: var(--faint); font-style: normal; display: block; margin-bottom: 8px }
+.reading h2 { font: 300 clamp(44px, 5.6vw, 84px)/.92 var(--display); letter-spacing: -.035em; margin: 0; text-wrap: balance }
+.reading .gist { font-size: 19px; line-height: 1.5; max-width: 36ch }
+.lines { display: grid; gap: 1px; border-radius: 20px; overflow: hidden; max-width: 480px; background: var(--hair);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.08); -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px) }
+.lines div { background: rgba(21, 10, 26, .72); padding: 14px 18px; display: grid; grid-template-columns: 74px 1fr; gap: 14px; font-size: 15px; line-height: 1.45 }
+.lines dt, .lines .k { color: var(--dim); font-size: 12px; letter-spacing: .14em; text-transform: uppercase; padding-top: 3px }
+.lines .today { background: rgba(var(--pink-rgb), .16) }
+.lines .today .k { color: var(--pearl) }
+.after { display: flex; flex-wrap: wrap; gap: 10px 20px; align-items: center; font-size: 14px; color: var(--dim) }
+.after b { color: var(--pearl); font-weight: 400; font-variant-numeric: tabular-nums }
+
+/* ---------- the fan of nine ---------- */
+.table { position: relative; height: 470px; min-width: 0 }
+@media (max-width: 900px) { .table { height: 360px; margin-top: 8px } }
+.card { --w: 128px; --h: calc(var(--w) * 1.68); position: absolute; left: 50%; bottom: 18px; width: var(--w); height: var(--h); margin-left: calc(var(--w) / -2);
+  transform-origin: 50% 260%; transform: rotate(var(--r)) translateY(var(--lift, 0px)); transition: transform .7s var(--ease), opacity .5s var(--ease), filter .5s;
+  perspective: 1200px; border-radius: 12px }
+@media (max-width: 900px) { .card { --w: 84px; bottom: 30px } }
+.card .flip { position: absolute; inset: 0; transform-style: preserve-3d; transition: transform 1.1s var(--ease); border-radius: inherit }
+.card .side { position: absolute; inset: 0; border-radius: inherit; backface-visibility: hidden; -webkit-backface-visibility: hidden; overflow: hidden }
+.card .back { background: var(--back, var(--ground-2)) center / cover; box-shadow: inset 0 0 0 1px var(--hair-strong), 0 18px 40px -16px rgba(0,0,0,.9) }
+.card .face { transform: rotateY(180deg); background: var(--ground-2); box-shadow: 0 0 0 1px var(--hair), 0 30px 80px -20px rgba(var(--pink-rgb), .45) }
+.card .face img { width: 100%; height: 100%; object-fit: cover }
+.card .face.rev img { transform: rotate(180deg) }
+.card:hover:not(.gone):not(.chosen), .card:focus-visible:not(.gone):not(.chosen) { --lift: -22px }
+.card.deal { transform: rotate(0deg) translateY(60px); opacity: 0 }
+.card.gone { opacity: 0; transform: rotate(var(--r)) translateY(90px); pointer-events: none }
+.card.chosen { transform-origin: 50% 100%; transform: rotate(0deg) translateY(-34px) scale(1.6); z-index: 20; cursor: default; transition: transform 1s var(--sheet) }
+.card.chosen .flip { transform: rotateY(180deg) }
+@media (max-width: 900px) { .card.chosen { transform: rotate(0deg) translateY(-14px) scale(1.95) } }
+.table .halo { position: absolute; left: 50%; bottom: 8%; width: 70%; aspect-ratio: 1; transform: translateX(-50%); border-radius: 50%; pointer-events: none; z-index: -1;
+  background: radial-gradient(closest-side, rgba(var(--pink-rgb), .28), rgba(var(--pink-rgb), 0)); opacity: .5; transition: opacity 1s }
+.table.picked .halo { opacity: 1 }
+.cname { position: absolute; left: 0; right: 0; bottom: 0; text-align: center; font: italic 400 20px/1 var(--display); color: var(--dim); opacity: 0; transition: opacity .8s .7s }
+.table.picked .cname { opacity: 1 }
+@media (max-width: 900px) { .cname { bottom: 2px; font-size: 18px } .hero.done .cname { display: none } }
+
+/* ---------- chapters ---------- */
+section { position: relative }
+.chapter { padding-block: clamp(96px, 14vw, 180px) 0 }
+.chap-head { display: flex; gap: 18px; align-items: baseline; margin-bottom: 36px }
+.chap-head .pos { font: italic 300 22px/1 var(--display); color: var(--pink) }
+
+/* the heart of it: a sentence that lights as you read */
+.heart p { font: 300 clamp(32px, 4.6vw, 64px)/1.12 var(--display); letter-spacing: -.02em; max-width: 22ch; text-wrap: pretty }
+.heart p em { font-style: italic }
+.heart .w { color: var(--pearl); opacity: var(--o, 1); transition: opacity .25s linear }
+
+/* what is in the way: one painting through four windows */
+.way { display: grid; grid-template-columns: minmax(0, .9fr) minmax(0, 1fr); gap: clamp(24px, 5vw, 80px); align-items: center }
+@media (max-width: 860px) { .way { grid-template-columns: 1fr } }
+.way h2, .helps h2, .deck h2, .yours h2 { font: 300 clamp(40px, 5.4vw, 76px)/.95 var(--display); letter-spacing: -.03em; margin: 0 0 20px; text-wrap: balance }
+.way h2 em, .helps h2 em, .deck h2 em, .yours h2 em { font-style: italic }
+.body { color: var(--dim); max-width: 42ch; font-size: 18px }
+.body b { color: var(--pearl); font-weight: 400 }
+.windows { position: relative; display: grid; grid-template-columns: 1.1fr .9fr; grid-template-rows: 1.15fr .7fr 1fr; gap: 8px; aspect-ratio: 600 / 1008; max-height: 860px; width: 100%; max-width: 520px; justify-self: end }
+@media (max-width: 860px) { .windows { justify-self: center } }
+.win { position: relative; border-radius: 16px; background-repeat: no-repeat; background-color: var(--ground-2); display: flex; align-items: flex-end; padding: 10px; min-width: 0 }
+.win:nth-child(1) { grid-row: span 2 } .win:nth-child(4) { grid-column: span 2 }
+.win p { font: 400 14px/1.35 var(--text); color: #fff; padding: 10px 12px; border-radius: 12px; background: rgba(18, 8, 22, .58);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); box-shadow: inset 0 1px 0 rgba(255,255,255,.1); max-width: 26ch }
+
+/* what helps: a real reading, word for word */
+.helps .grid { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: clamp(24px, 5vw, 72px); align-items: start; margin-top: 40px }
+@media (max-width: 860px) { .helps .grid { grid-template-columns: 1fr } }
+.helps .paint { position: relative; border-radius: 18px; overflow: hidden; box-shadow: 0 0 0 1px var(--hair), 0 40px 100px -40px rgba(var(--pink-rgb), .5); max-width: 340px }
+.helps .paint img { width: 100%; height: auto; aspect-ratio: 600 / 1008 }
+@media (max-width: 860px) { .helps .paint { justify-self: center; width: 100% } }
+.helps .paint figcaption { position: absolute; left: 10px; right: 10px; bottom: 10px; padding: 10px 14px; border-radius: 12px; background: rgba(18, 8, 22, .6);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); font: italic 400 20px/1.1 var(--display); color: #fff; display: flex; justify-content: space-between; align-items: baseline }
+.helps .paint figcaption span { font: 400 11px/1 var(--text); letter-spacing: .14em; text-transform: uppercase; color: rgba(255,255,255,.7); font-style: normal }
+.sheet { display: grid; gap: 28px; min-width: 0 }
+.sheet h3 { font: 300 clamp(40px, 4.6vw, 64px)/.95 var(--display); letter-spacing: -.03em; margin: 0 }
+.sheet .gist { font-size: 20px; line-height: 1.5; max-width: 40ch }
+.blocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px }
+@media (max-width: 600px) { .blocks { grid-template-columns: 1fr } }
+.block { border-radius: 18px; padding: 18px 20px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair), inset 0 1px 0 rgba(255,255,255,.07) }
+.block h4 { margin: 0 0 10px; font: 400 12px/16px var(--text); letter-spacing: .14em; text-transform: uppercase; color: var(--dim) }
+.block ol, .block ul { margin: 0; padding-left: 20px; font-size: 15px; line-height: 1.5; display: grid; gap: 6px }
+.block ol li::marker { font: italic 400 17px var(--display); color: var(--pink) }
+.block ul { list-style: none; padding: 0 }
+.block.today { grid-column: 1 / -1; background: rgba(var(--pink-rgb), .14); box-shadow: inset 0 0 0 1px rgba(var(--pink-rgb), .35) }
+.block.today p { font: 300 clamp(24px, 2.6vw, 32px)/1.2 var(--display); color: var(--pearl) }
+.source { font-size: 13px; color: var(--faint) }
+
+.ways { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; margin-top: clamp(56px, 8vw, 96px) }
+@media (max-width: 760px) { .ways { grid-template-columns: 1fr } }
+.ways > div { border-radius: 20px; padding: 22px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair); display: grid; gap: 8px; align-content: start }
+.ways .glyph { font: 300 34px/1 var(--display); color: var(--pink) }
+.ways h4 { margin: 0; font: 400 26px/1.1 var(--display) }
+.ways p { color: var(--dim); font-size: 15px; line-height: 1.5 }
+
+/* the deck: seventy-eight, moved by scroll */
+.deck .head { display: flex; justify-content: space-between; align-items: end; gap: 24px; flex-wrap: wrap }
+.deck .count { font: 300 clamp(80px, 12vw, 170px)/.8 var(--display); letter-spacing: -.05em; color: var(--pearl); font-variant-numeric: lining-nums }
+.rows { display: grid; gap: 14px; margin-top: 48px; overflow: hidden; padding-block: 12px }
+.row { display: flex; gap: 14px; width: max-content; will-change: transform }
+.row figure { margin: 0; position: relative; width: clamp(120px, 13vw, 176px); aspect-ratio: 600 / 1008; border-radius: 12px; overflow: hidden; box-shadow: 0 0 0 1px var(--hair); flex: none; background: var(--ground-2) }
+.row img { width: 100%; height: 100%; object-fit: cover; transition: transform .8s var(--ease) }
+.row figure:hover img { transform: scale(1.06) }
+.row figcaption { position: absolute; left: 6px; right: 6px; bottom: 6px; padding: 6px 8px; border-radius: 8px; font: italic 400 15px/1.1 var(--display); color: #fff;
+  background: rgba(18, 8, 22, .62); -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); opacity: 0; transform: translateY(6px); transition: opacity .4s, transform .4s var(--ease) }
+.row figure:hover figcaption { opacity: 1; transform: none }
+
+/* yours: the screen is a sentence */
+.yours .sentence { font: 300 clamp(30px, 4.2vw, 58px)/1.3 var(--display); letter-spacing: -.015em; color: var(--dim); max-width: 29ch; text-wrap: pretty }
+.chip { display: inline-flex; align-items: center; gap: 10px; vertical-align: .08em; padding: .06em .5em .1em .4em; margin: 0 .04em; border-radius: 999px; color: var(--pearl);
+  background: var(--glass-2); box-shadow: inset 0 0 0 1px var(--hair-strong); font-style: normal; white-space: nowrap; line-height: 1.1 }
+.chip svg { width: .62em; height: .62em; flex: none }
+.yours .fine { margin-top: 36px; color: var(--dim); font-size: 15px; max-width: 60ch }
+
+/* the end: the wordmark, cut by the edge */
+.end { padding-block: clamp(110px, 16vw, 200px) 0; text-align: left }
+.end .line { display: flex; justify-content: space-between; align-items: end; gap: 24px; flex-wrap: wrap; margin-bottom: 28px }
+.end h2 { font: 300 clamp(40px, 5.4vw, 76px)/.95 var(--display); letter-spacing: -.03em; margin: 0; max-width: 16ch }
+.end h2 em { font-style: italic }
+.end .soon { display: grid; gap: 14px; justify-items: start }
+.end .soon p { color: var(--dim); font-size: 15px }
+.giant { font: italic 300 clamp(84px, 19.5vw, 300px)/.78 var(--display); letter-spacing: -.055em; white-space: nowrap; margin: 40px 0 0; color: var(--pearl);
+  height: .62em; overflow: hidden; user-select: none; text-align: center }
+.foot { display: flex; justify-content: space-between; gap: 12px 24px; flex-wrap: wrap; padding-block: 22px 28px; border-top: 1px solid var(--hair); font-size: 13px; color: var(--faint) }
+
+/* ---------- motion: once, calm ---------- */
+.rise { display: inline-block; overflow: hidden; vertical-align: top; padding-bottom: .06em }
+.rise > span { display: inline-block; transform: translateY(105%); animation: up 1s var(--ease) forwards; animation-delay: calc(.15s + var(--i) * 70ms) }
+@keyframes up { to { transform: none } }
+.fade { opacity: 0; transform: translateY(16px); animation: fadeup .9s var(--ease) forwards; animation-delay: var(--d, .4s) }
+@keyframes fadeup { to { opacity: 1; transform: none } }
+.later { transition: opacity 1s var(--ease), transform 1s var(--ease) }
+.later.wait { opacity: 0; transform: translateY(24px) }
+.swap-in { animation: fadeup .9s var(--ease) both }
+/* if the page's clock never runs (a preview, a thumbnail), it settles in its final state */
+.still *, .still *::before { transition: none !important }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto }
+  .rise > span, .fade, .swap-in { animation: none; transform: none; opacity: 1 }
+  .later.wait { opacity: 1; transform: none }
+  .card, .card .flip { transition: none }
+  .rows { overflow-x: auto } .row { transform: none !important }
+}
+</style>
+
+<div class="frame-wrap gutter">
+  <div class="frame" id="top">
+    <canvas class="sky" id="sky" aria-hidden="true"></canvas>
+    <div class="grain"></div>
+    <nav class="nav fade" style="--d:.05s" aria-label="Main">
+      <a class="wm" href="#top">Nine of Cups <small>IX</small></a>
+      <div class="tab"><a href="#heart">Why</a><a href="#helps">A reading</a><a href="#deck">The deck</a><a href="#yours">Your phone</a></div>
+      <a class="pill small" href="#draw">Pick a card <i></i></a>
+    </nav>
+
+    <div class="hero" id="draw">
+      <div class="left">
+        <div class="intro" id="intro">
+          <p class="label fade" style="--d:.1s">A daily tarot app for iPhone</p>
+          <h1 aria-label="For the thing you keep thinking about.">
+            <span class="rise"><span style="--i:0">For</span></span> <span class="rise"><span style="--i:1">the</span></span> <span class="rise"><span style="--i:2">thing</span></span> <span class="rise"><span style="--i:3">you</span></span><br>
+            <span class="rise"><span style="--i:4"><em>keep</em></span></span> <span class="rise"><span style="--i:5"><em>thinking</em></span></span><br>
+            <span class="rise"><span style="--i:6">about.</span></span>
+          </h1>
+          <p class="lede fade" style="--d:.7s">One card a day, read for your life as it is. Then <b>one small thing to do today.</b></p>
+          <label class="ask fade" style="--d:.85s" for="q">
+            <span class="sr">Your question, if you have one</span>
+            <input id="q" type="text" maxlength="120" autocomplete="off" placeholder="What's on your mind?">
+            <span>optional</span>
+          </label>
+          <p class="hint fade" style="--d:1s">Now pick one of the nine.</p>
+        </div>
+
+        <div class="reading" id="reading" hidden>
+          <p class="asked" id="rAsked" hidden></p>
+          <p class="label" id="rLabel">Today's card</p>
+          <h2 id="rTitle">Enjoy what you have</h2>
+          <p class="gist" id="rGist"></p>
+          <div class="lines">
+            <div class="today"><span class="k">Today</span><span id="rDo"></span></div>
+            <div><span class="k">Avoid</span><span id="rAvoid"></span></div>
+          </div>
+          <div class="after">
+            <span>Your next card is ready at <b>4:00 a.m.</b> <span id="rLeft"></span></span>
+            <button class="quiet" id="again" type="button">Shuffle again</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="table" id="table">
+        <div class="halo"></div>
+        <p class="cname" id="cname" aria-live="polite"></p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<main class="gutter">
+  <section class="chapter heart wrap" id="heart">
+    <div class="chap-head"><span class="pos">i.</span><span class="label">The heart of it</span></div>
+    <p id="lit">It's 2 a.m. and the same question is going round again. Text back or leave it. Say yes to the job, or stay where you are. Nine of Cups has no idea how it ends, <em>and says so.</em> You get one card to look at, what it might mean for you, and one small thing to do before lunch.</p>
+  </section>
+
+  <section class="chapter wrap" id="way">
+    <div class="chap-head"><span class="pos">ii.</span><span class="label">What is in the way</span></div>
+    <div class="way">
+      <div class="later">
+        <h2>Most days are not <em>big</em> decisions.</h2>
+        <p class="body">They are the same few thoughts on repeat. The app is for those days: a card to stop on, <b>a few honest lines</b>, and a step small enough that you will actually take it.</p>
+      </div>
+      <div class="windows" id="windows" role="img" aria-label="The Nine of Cups painting, seen through four windows">
+        <div class="win"><p>“I've been thinking about it for three weeks.”</p></div>
+        <div class="win"><p>“Same Tuesday. Again.”</p></div>
+        <div class="win"><p>“Typed it, deleted it, typed it again.”</p></div>
+        <div class="win"><p>“Awake at 2 a.m. doing maths about my life.”</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter helps wrap" id="helps">
+    <div class="chap-head"><span class="pos">iii.</span><span class="label">What helps</span></div>
+    <h2>A reading, <em>word for word.</em></h2>
+    <p class="body">This is what the app says when the Four of Swords comes up for life in general. Plain words, a plan, and what to do if things go sideways.</p>
+    <div class="grid">
+      <figure class="paint later" style="margin:0">
+        <img src="cards/swords_04.webp" alt="The Four of Swords: a woman asleep on a stone bed, three swords on the wall above her" width="600" height="1008" loading="lazy">
+        <figcaption>Four of Swords <span>Upright</span></figcaption>
+      </figure>
+      <div class="sheet">
+        <div>
+          <h3>Rest first</h3>
+          <p class="gist" style="margin-top:14px">Stop for a while and rest; you will think more clearly once you have your strength back.</p>
+        </div>
+        <div class="blocks">
+          <div class="block">
+            <h4>The plan</h4>
+            <ol><li>Pick one task you can safely put off this week.</li><li>Use that freed time for sleep, a walk, or quiet.</li><li>Come back to the task later and see it with fresh eyes.</li></ol>
+          </div>
+          <div class="block">
+            <h4>If this happens</h4>
+            <ul><li>If a message asks for a fast answer, reply that you will answer tomorrow.</li><li>If your mind keeps running at night, write your worries down and close the notebook.</li></ul>
+          </div>
+          <div class="block">
+            <h4>Avoid</h4>
+            <ul><li>Making a big choice while you are worn out.</li><li>Filling every free hour with more chores.</li></ul>
+          </div>
+          <div class="block">
+            <h4>How it sees you</h4>
+            <ul><li>You have been pushing hard for a while. That long effort is why a break matters now.</li></ul>
+          </div>
+          <div class="block today">
+            <h4>One thing today</h4>
+            <p>Take twenty quiet minutes today with no screen and no to-do list.</p>
+          </div>
+        </div>
+        <p class="source">From the app's reading texts, Four of Swords, upright, general, gentle tone.</p>
+      </div>
+    </div>
+
+    <div class="ways">
+      <div class="later"><span class="glyph">?</span><h4>Ask</h4><p>Something on your mind, read card by card: the heart of it, what is in the way, what helps.</p></div>
+      <div class="later"><span class="glyph">✶</span><h4>Just draw</h4><p>No question. Just today's card, and the one thing it asks of you.</p></div>
+      <div class="later"><span class="glyph">◷</span><h4>Plan ahead</h4><p>Love, work, home, money, yourself. A plan from today out to a year.</p></div>
+    </div>
+  </section>
+
+  <section class="chapter deck" id="deck">
+    <div class="wrap head">
+      <div>
+        <div class="chap-head"><span class="pos">iv.</span><span class="label">The deck</span></div>
+        <h2>Every card <em>painted,</em> none of them stock.</h2>
+        <p class="body">Twenty-two majors and fifty-six minors, one hand, one palette. Hover a card to see its name.</p>
+      </div>
+      <div class="count" aria-label="78 cards">78</div>
+    </div>
+    <div class="rows" id="rows" aria-label="All 78 cards"></div>
+  </section>
+
+  <section class="chapter yours wrap" id="yours">
+    <div class="chap-head"><span class="pos">v.</span><span class="label">Your phone, your business</span></div>
+    <p class="sentence">Everything stays <span class="chip"><svg viewBox="0 0 10 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1" y="1" width="8" height="14" rx="2"/></svg>on this phone</span>. There is <span class="chip">no account</span> to make, <span class="chip">no ads</span> between your cards, and a new card waits at <span class="chip"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6.5"/><path d="M8 4v4l-2.5 2"/></svg>4:00 a.m.</span> your time.</p>
+    <p class="fine">The readings were written ahead of time and checked one by one, so there is no chatbot on the other end and nothing leaves your phone. If a question is about harm or danger, the app does not read the cards. It points you to emergency services, a crisis line and someone you trust.</p>
+  </section>
+
+  <section class="end wrap" id="end">
+    <div class="line">
+      <h2>See you at <em style="white-space:nowrap">4:00 a.m.</em></h2>
+      <div class="soon">
+        <a class="pill" href="#draw">Pick today's card <i></i></a>
+        <p>Coming soon to the App Store.</p>
+      </div>
+    </div>
+    <p class="giant" aria-hidden="true">Nine of Cups</p>
+  </section>
+</main>
+<footer class="foot gutter wrap">
+  <span>Nine of Cups is for reflection. It does not predict anything.</span>
+  <span>© 2026 Nine of Cups</span>
+</footer>
+
+<script>
+(() => {
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const $ = (id) => document.getElementById(id);
+  const store = {
+    get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+    del(k) { try { localStorage.removeItem(k); } catch {} },
+  };
+
+  /* ---------- the living ground: plum, a slow wine light, and the pointer's warmth ---------- */
+  const sky = $('sky'), sctx = sky.getContext('2d');
+  const blobs = [
+    { x: .18, y: .2, r: .55, c: [94, 12, 60], a: .75, sx: .00011, sy: .00007, p: 0 },
+    { x: .82, y: .85, r: .6, c: [70, 18, 62], a: .7, sx: .00008, sy: .0001, p: 2 },
+    { x: .7, y: .3, r: .42, c: [224, 90, 155], a: .22, sx: .00013, sy: .00009, p: 4 },
+    { x: .35, y: .8, r: .38, c: [120, 30, 90], a: .4, sx: .0001, sy: .00012, p: 1 },
+  ];
+  const ptr = { x: .65, y: .55, tx: .65, ty: .55 };
+  let skyOn = true;
+  function sizeSky() { sky.width = Math.max(64, Math.round(sky.clientWidth / 6)); sky.height = Math.max(64, Math.round(sky.clientHeight / 6)); }
+  function paint(t) {
+    const W = sky.width, H = sky.height, m = Math.max(W, H);
+    sctx.fillStyle = '#150A1A'; sctx.fillRect(0, 0, W, H);
+    sctx.globalCompositeOperation = 'lighter';
+    for (const b of blobs) {
+      const x = (b.x + Math.sin(t * b.sx + b.p) * .12) * W, y = (b.y + Math.cos(t * b.sy + b.p) * .1) * H;
+      const g = sctx.createRadialGradient(x, y, 0, x, y, b.r * m);
+      g.addColorStop(0, `rgba(${b.c},${b.a})`); g.addColorStop(1, `rgba(${b.c},0)`);
+      sctx.fillStyle = g; sctx.fillRect(0, 0, W, H);
+    }
+    ptr.x += (ptr.tx - ptr.x) * .04; ptr.y += (ptr.ty - ptr.y) * .04;
+    const px = ptr.x * W, py = ptr.y * H, g2 = sctx.createRadialGradient(px, py, 0, px, py, .3 * m);
+    g2.addColorStop(0, 'rgba(224,90,155,.16)'); g2.addColorStop(1, 'rgba(224,90,155,0)');
+    sctx.fillStyle = g2; sctx.fillRect(0, 0, W, H);
+    sctx.globalCompositeOperation = 'source-over';
+  }
+  function loop(t) { if (skyOn) paint(t); requestAnimationFrame(loop); }
+  sizeSky(); paint(0);
+  addEventListener('resize', () => { sizeSky(); paint(performance.now()); });
+  if (!reduce) {
+    requestAnimationFrame(loop);
+    $('top').addEventListener('pointermove', (e) => { const r = sky.getBoundingClientRect(); ptr.tx = (e.clientX - r.left) / r.width; ptr.ty = (e.clientY - r.top) / r.height; });
+    new IntersectionObserver(([e]) => { skyOn = e.isIntersecting; }).observe($('top'));
+  }
+
+  /* ---------- the card back: a ring of smoke, a cup seen from above, drawn once ---------- */
+  function drawBack() {
+    const c = document.createElement('canvas'); c.width = 300; c.height = 504;
+    const x = c.getContext('2d');
+    const bg = x.createLinearGradient(0, 0, 0, 504); bg.addColorStop(0, '#1E0D24'); bg.addColorStop(1, '#10071A');
+    x.fillStyle = bg; x.fillRect(0, 0, 300, 504);
+    let s = 7; const rnd = () => (s = (s * 16807) % 2147483647) / 2147483647;
+    x.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 3400; i++) {
+      const a = rnd() * Math.PI * 2, wob = Math.sin(a * 3 + 1.3) * 5 + Math.sin(a * 7) * 2.5;
+      const rr = 74 + wob + (rnd() - .5) * 34 * (rnd() + .15);
+      const px = 150 + Math.cos(a) * rr, py = 252 + Math.sin(a) * rr * .98;
+      const sz = 2 + rnd() * 12, al = .012 + rnd() * .035;
+      const g = x.createRadialGradient(px, py, 0, px, py, sz);
+      g.addColorStop(0, `rgba(224,90,155,${al})`); g.addColorStop(1, 'rgba(224,90,155,0)');
+      x.fillStyle = g; x.fillRect(px - sz, py - sz, sz * 2, sz * 2);
+    }
+    x.globalCompositeOperation = 'source-over';
+    x.strokeStyle = 'rgba(247,241,245,.16)'; x.lineWidth = 1.5; x.beginPath(); x.roundRect(14, 14, 272, 476, 10); x.stroke();
+    x.fillStyle = 'rgba(247,241,245,.5)'; x.font = 'italic 300 26px "Cormorant Garamond", Georgia, serif'; x.textAlign = 'center';
+    x.fillText('IX', 150, 462);
+    return c.toDataURL('image/webp', .85) || c.toDataURL();
+  }
+
+  /* ---------- the fan of nine ---------- */
+  const table = $('table');
+  const cards = [];
+  let deck = null, chosen = null;
+  const deckReady = fetch('cards.json').then(r => r.json()).then(d => (deck = d)).catch(() => null);
+
+  function day4() { const d = new Date(Date.now() - 4 * 3600e3); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; }
+  function leftText() {
+    const n = new Date(), next = new Date(n); next.setHours(4, 0, 0, 0); if (next <= n) next.setDate(next.getDate() + 1);
+    const m = Math.round((next - n) / 60000), h = Math.floor(m / 60);
+    return `(in ${h ? h + ' h ' : ''}${m % 60} min)`;
+  }
+
+  function build() {
+    const back = drawBack();
+    table.style.setProperty('--back', `url(${back})`);
+    for (let i = 0; i < 9; i++) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.className = 'card' + (reduce ? '' : ' deal');
+      b.style.setProperty('--r', `${(i - 4) * 6.5}deg`);
+      b.style.zIndex = i + 1;
+      b.setAttribute('aria-label', `Card ${i + 1} of 9, face down`);
+      b.innerHTML = '<span class="flip"><span class="side back"></span><span class="side face"><img alt=""></span></span>';
+      b.addEventListener('click', () => pick(i));
+      table.appendChild(b); cards.push(b);
+    }
+    if (!reduce) cards.forEach((c, i) => setTimeout(() => c.classList.remove('deal'), 650 + i * 60));
+  }
+
+  function fill(entry, rev, q) {
+    const t = rev ? entry.rev : entry.up;
+    $('rTitle').textContent = t.t;
+    $('rGist').textContent = t.g;
+    $('rDo').textContent = t.d;
+    $('rAvoid').textContent = t.a.replace(/^Don't /, '').replace(/^./, (c) => c.toUpperCase());
+    $('rLabel').textContent = `${entry.n}${rev ? ', reversed' : ''}`;
+    $('rLeft').textContent = leftText();
+    const asked = $('rAsked');
+    if (q) { asked.textContent = `“${q}”`; asked.hidden = false; } else asked.hidden = true;
+    $('cname').textContent = entry.n + (rev ? ' · reversed' : '');
+  }
+
+  async function pick(i, saved) {
+    if (chosen !== null) return;
+    await deckReady;
+    if (!deck) return;
+    chosen = i;
+    const s = saved || { day: day4(), id: deck[Math.floor(Math.random() * deck.length)].id, rev: Math.random() < .3, q: $('q').value.trim() };
+    if (!saved) store.set('noc-draw', s);
+    const entry = deck.find(c => c.id === s.id) || deck[0];
+    const card = cards[i];
+    const img = card.querySelector('img');
+    img.src = `cards/${entry.id}.webp`; img.alt = `${entry.n}${s.rev ? ', reversed' : ''}`;
+    card.querySelector('.face').classList.toggle('rev', !!s.rev);
+    card.setAttribute('aria-label', `${entry.n}, turned over`);
+    fill(entry, s.rev, s.q);
+    cards.forEach((c, k) => { if (k !== i) { c.classList.add('gone'); c.tabIndex = -1; } });
+    const turn = () => { card.classList.add('chosen'); table.classList.add('picked'); };
+    $('draw').classList.add('done');
+    if (img.complete) turn(); else { img.onload = turn; img.onerror = turn; setTimeout(turn, 900); }
+    setTimeout(() => {
+      $('intro').hidden = true;
+      const r = $('reading'); r.hidden = false; r.classList.remove('swap-in'); void r.offsetWidth; r.classList.add('swap-in');
+      if (matchMedia('(max-width: 900px)').matches && !saved) table.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' });
+    }, saved ? 0 : 650);
+  }
+
+  $('again').addEventListener('click', () => {
+    store.del('noc-draw');
+    chosen = null; table.classList.remove('picked');
+    cards.forEach(c => { c.classList.remove('chosen', 'gone'); c.tabIndex = 0; c.setAttribute('aria-label', 'Face down card'); });
+    $('reading').hidden = true; $('intro').hidden = false; $('cname').textContent = ''; $('draw').classList.remove('done');
+  });
+
+  build();
+  const prev = store.get('noc-draw');
+  if (prev && prev.day === day4()) { if (prev.q) $('q').value = prev.q; pick(4, prev); }
+  setInterval(() => { if (chosen !== null) $('rLeft').textContent = leftText(); }, 30000);
+
+  /* ---------- the heart of it: words light as the sentence crosses the screen ---------- */
+  const lit = $('lit');
+  (function split(node) {
+    [...node.childNodes].forEach((n) => {
+      if (n.nodeType === 3) {
+        const frag = document.createDocumentFragment();
+        n.textContent.split(/(\s+)/).forEach((w) => {
+          if (!w.trim()) { frag.appendChild(document.createTextNode(w)); return; }
+          const s = document.createElement('span'); s.className = 'w'; s.textContent = w; frag.appendChild(s);
+        });
+        n.replaceWith(frag);
+      } else split(n);
+    });
+  })(lit);
+  const words = [...lit.querySelectorAll('.w')];
+  function light() {
+    if (reduce) return;
+    const r = lit.getBoundingClientRect(), vh = innerHeight;
+    const p = Math.min(1, Math.max(0, (vh * .85 - r.top) / (r.height + vh * .35)));
+    const n = p * words.length * 1.15;
+    words.forEach((w, k) => w.style.setProperty('--o', Math.min(1, Math.max(.18, n - k))));
+  }
+
+  /* ---------- what is in the way: one painting, four windows ---------- */
+  const wins = $('windows');
+  function windows() {
+    const W = wins.clientWidth, H = wins.clientHeight;
+    [...wins.children].forEach((w) => {
+      w.style.backgroundImage = 'url(cards/cups_09.webp)';
+      w.style.backgroundSize = `${W}px ${H}px`;
+      w.style.backgroundPosition = `${-w.offsetLeft}px ${-w.offsetTop}px`;
+    });
+  }
+  windows(); addEventListener('resize', windows);
+
+  /* ---------- the deck: three rows, moved by scroll ---------- */
+  const rows = $('rows');
+  deckReady.then((d) => {
+    if (!d) return;
+    const order = [d.slice(0, 26), d.slice(26, 52), d.slice(52)];
+    order.forEach((set, k) => {
+      const row = document.createElement('div'); row.className = 'row'; row.dataset.k = k;
+      row.innerHTML = set.map(c => `<figure><img src="cards/${c.id}.webp" alt="${c.n}" width="600" height="1008" loading="lazy" decoding="async"><figcaption>${c.n}</figcaption></figure>`).join('');
+      rows.appendChild(row);
+    });
+    slide();
+  });
+  function slide() {
+    if (reduce) return;
+    const r = rows.getBoundingClientRect(), vh = innerHeight;
+    if (r.bottom < -200 || r.top > vh + 200) return;
+    const p = (vh - r.top) / (vh + r.height);
+    rows.querySelectorAll('.row').forEach((row) => {
+      const span = Math.max(0, row.scrollWidth - rows.clientWidth);
+      const dir = row.dataset.k === '1' ? -1 : 1;
+      const x = dir === 1 ? -span * p * .8 : -span * (1 - p) * .8 - span * .1;
+      row.style.transform = `translate3d(${x}px,0,0)`;
+    });
+  }
+
+  /* ---------- chapters arrive once ---------- */
+  const later = [...document.querySelectorAll('.later')];
+  if ('IntersectionObserver' in window && !reduce) {
+    const io = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.remove('wait'); io.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
+    later.forEach((el) => { if (el.getBoundingClientRect().top > innerHeight) { el.classList.add('wait'); io.observe(el); } });
+  }
+
+  let ticking = false;
+  addEventListener('scroll', () => { if (ticking) return; ticking = true; requestAnimationFrame(() => { light(); slide(); ticking = false; }); }, { passive: true });
+  light();
+
+  /* a frozen clock (thumbnails, some previews) must not leave the hero blank */
+  setTimeout(() => {
+    const an = document.getAnimations();
+    if (an.length && an.every((a) => !a.currentTime)) {
+      an.forEach((a) => { try { a.finish(); } catch {} });
+      document.documentElement.classList.add('still');
+    }
+  }, 2600);
+})();
+</script>

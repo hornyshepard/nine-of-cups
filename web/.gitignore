@@ -1,0 +1,5 @@
+node_modules/
+.cloudflare/
+dist/
+.secrets*
+.dev.vars

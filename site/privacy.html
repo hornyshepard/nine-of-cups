@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Nine of Cups: waitlist privacy</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;1,400&family=Hanken+Grotesk:wght@300;400;500&display=swap">
+<style>
+:root { --ground: #0C0610; --pearl: #F7F1F5; --dim: rgba(247, 241, 245, .62); --faint: rgba(247, 241, 245, .36); --hair: rgba(255, 255, 255, .13);
+  --hair-strong: rgba(255, 255, 255, .26); --glass: rgba(255, 255, 255, .065); --ink: #1B0D20; --pink-rgb: 224, 90, 155; color-scheme: dark }
+* { box-sizing: border-box }
+/* Cormorant uses old-style figures by default (5 and 9 drop below the line); keep every number on the line. */
+*, *::before, *::after { font-variant-numeric: lining-nums proportional-nums !important } /* the `font:` shorthand resets it, hence !important */
+body { margin: 0; background: var(--ground); color: var(--pearl); font: 300 17px/1.6 "Hanken Grotesk", "Helvetica Neue", Arial, sans-serif; -webkit-font-smoothing: antialiased }
+main { max-width: 680px; margin: 0 auto; padding-block: 40px 80px; padding-left: max(20px, env(safe-area-inset-left, 0px)); padding-right: max(20px, env(safe-area-inset-right, 0px)) }
+a { color: var(--pearl); text-underline-offset: 4px }
+.back { font-size: 14px; color: var(--dim) }
+h1 { font: 300 clamp(40px, 8vw, 60px)/1 "Cormorant Garamond", Georgia, serif; letter-spacing: -.03em; margin: 28px 0 8px }
+h2 { font: italic 400 26px/1.2 "Cormorant Garamond", Georgia, serif; margin: 36px 0 8px }
+p, li { color: var(--dim) } b { color: var(--pearl); font-weight: 400 }
+ul { padding-left: 20px } li { margin-bottom: 6px }
+.date { font-size: 14px; color: var(--faint) }
+form { margin-top: 14px; border-radius: 20px; padding: 18px; background: var(--glass); box-shadow: inset 0 0 0 1px var(--hair); display: grid; gap: 12px }
+label { font-size: 14px; color: var(--dim) }
+input { height: 50px; border-radius: 14px; border: 0; padding: 0 16px; background: rgba(12, 6, 16, .6); box-shadow: inset 0 0 0 1px var(--hair-strong); color: var(--pearl); font: inherit; width: 100% }
+input:focus { outline: 0; box-shadow: inset 0 0 0 1px var(--pearl), 0 0 0 4px rgba(var(--pink-rgb), .14) }
+button { justify-self: start; height: 46px; padding: 0 22px; border-radius: 999px; border: 0; background: var(--pearl); color: var(--ink); font: 500 15px/1 "Hanken Grotesk", sans-serif; cursor: pointer }
+button:focus-visible, a:focus-visible { outline: 1px solid var(--pearl); outline-offset: 3px }
+.status { font-size: 15px; min-height: 1.4em }
+</style>
+</head>
+<body>
+<main>
+  <a class="back" href="./">← Nine of Cups</a>
+  <h1>Your email and the waitlist</h1>
+  <p class="date">Last updated 1 December 2026</p>
+
+  <p>This page covers the Nine of Cups waitlist website. Nine of Cups is run by <b>Prosus</b>, <b>the Netherlands</b>. Questions: <b><a href="mailto:hello@nineofcups.app">hello@nineofcups.app</a></b>.</p>
+
+  <h2>What we keep when you join</h2>
+  <ul>
+    <li>your email address;</li>
+    <li>the date you joined and the text of the box you ticked;</li>
+    <li>which of our ads brought you, as one letter (A or B), if you came from one.</li>
+  </ul>
+  <p>We do not keep your name, your IP address or your location.</p>
+
+  <h2>What we use it for</h2>
+  <p>Only to email you when Nine of Cups launches and send your 50% discount for the first paid month. We do not send newsletters, we do not sell or share the list, and we do not use it for ads. You gave consent by ticking the box, and you can take it back at any time below.</p>
+
+  <h2>What we count</h2>
+  <p>To see which ad works, the site counts, per day and per ad letter, how many times the page was opened, how many cards were pulled and how many people joined. These are plain totals: no cookies, nothing that tells one visitor from another. The card you pull is chosen in your browser; your browser remembers today's card on your device, and nothing about which card you got is sent to us.</p>
+
+  <h2>Where it is kept</h2>
+  <p>The site and the list are hosted by Cloudflare, which stores them for us and handles the requests to the site. Cloudflare may process technical data such as IP addresses to deliver and protect the site, under its own privacy policy; we do not store them.</p>
+
+  <h2>How long</h2>
+  <p>Until we have sent the launch email. We delete the list within 60 days after that. If we never launch, we delete it.</p>
+
+  <h2>Leave the waitlist</h2>
+  <p>Enter the email you joined with. We delete it from the list right away. You can also write to <b><a href="mailto:hello@nineofcups.app">hello@nineofcups.app</a></b>.</p>
+  <form id="leave" novalidate>
+    <label for="email">Your email</label>
+    <input id="email" type="email" autocomplete="email" required maxlength="254" placeholder="you@example.com">
+    <button type="submit">Remove me</button>
+    <p class="status" id="status" role="status"></p>
+  </form>
+
+  <h2>Your rights</h2>
+  <p>You can ask what we hold about you, have it corrected or deleted, and withdraw consent. If you live in the EU or the UK, you can also complain to your data protection authority.</p>
+
+  <h2>The app itself</h2>
+  <p>Nine of Cups keeps your readings on your phone. It has no account and no chatbot. The app has its own privacy page, which comes with it at launch.</p>
+</main>
+<script>
+document.getElementById('leave').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const email = document.getElementById('email').value.trim(), st = document.getElementById('status');
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) { st.textContent = 'That email doesn\'t look complete.'; return; }
+  st.textContent = 'Removing…';
+  try {
+    const r = await fetch('/api/leave', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email }) });
+    const j = await r.json().catch(() => ({}));
+    st.textContent = r.ok && j.ok ? 'Done. If that email was on the list, it is gone now.' : (r.status === 404 || r.status === 405 ? 'This is a preview: nothing is removed here.' : 'That didn\'t go through. Try again, or write to us.');
+  } catch { st.textContent = 'This is a preview: nothing is removed here.'; }
+});
+</script>
+</body>
+</html>
